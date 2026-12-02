@@ -31,4 +31,8 @@ Uma linha por padrão: o que é, onde está o exemplo e a spec que o criou. Ex.:
 
 | Padrão | Como é | Exemplo | Desde |
 |---|---|---|---|
-| _Nenhum ainda: a primeira spec com dados preenche._ | | | |
+| Resultado do domínio | Função de domínio que pode falhar devolve `{ ok: true, ... }` ou `{ ok: false, erro: "<codigo>" }`; não lança para erro esperado. Leitura que pode não achar devolve `null` | `src/lib/domain/acesso.ts` | #10 |
+| Resultado da action | Server action devolve `ResultadoAcao` (`{ ok: true }` ou `{ ok: false, motivo, erro }` com `erro` em PT-BR para a tela), usada com `useActionState`; sucesso que muda de página usa `redirect()` | `src/app/entrar/actions.ts` | #10 |
+| Tipos da tela | A tela recebe tipos de `src/lib/types/<area>.ts`, nunca do schema do banco | `src/lib/types/acesso.ts` | #10 |
+| Sessão no servidor | Leitura da pessoa logada só por `obterPessoaAtual()`; páginas internas ficam no grupo `src/app/(app)`, que confere a sessão no layout dentro de `<Suspense>` | `src/lib/sessao.ts` | #10 |
+| Erro de rota | Cada grupo de rotas com dados tem `error.tsx` com mensagem no tom do DS e "Tentar de novo" (`reset()`) | `src/app/(app)/error.tsx` | #10 |
