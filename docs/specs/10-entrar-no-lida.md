@@ -2,7 +2,7 @@
 issue: 10
 epic: 4
 slug: entrar-no-lida
-status: backlog
+status: design
 ---
 
 # #10 — Entrar no Lida
@@ -70,9 +70,50 @@ Cenário: Sai do Lida
 
 ## Design
 
-<!-- Preenchido por /fsf:prototipo: telas, estados (vazio, carregando, erro), componentes do DS usados, link do preview. -->
+### Rotas
+- `/entrar` — tela de entrada: à esquerda o nome Lida e a nota de que o acesso é só por convite; à direita o formulário de e-mail e senha, com a ação principal Entrar.
+- `/inicio` — página inicial, dentro do shell do app (cabeçalho com Lida, navegação, nome e papel da pessoa e o botão Sair). Mostra os três passos para fechar o primeiro mês, já que ainda não há dados.
+- `/` — redireciona para `/inicio`.
 
-_Pendente._
+Credenciais de teste do protótipo (mock, não são de ninguém): `bruno.carvalho@estudiopaineira.com.br` / `paineira-2026`. A sessão é simulada no `sessionStorage` da aba.
+
+### Como ver cada critério
+| AC | Onde | Como |
+|---|---|---|
+| AC-10.1 | `/entrar` → `/inicio` | Entre com as credenciais de teste: abre o Início com "Bruno Carvalho · Gestor" no topo |
+| AC-10.2 | `/entrar` | Entre com o e-mail de teste e outra senha: aparece "E-mail ou senha incorretos", a senha é limpa e a tela continua em `/entrar` |
+| AC-10.3 | `/inicio` | Abra `/inicio` numa aba nova, sem ter entrado: a tela vai para `/entrar` |
+| AC-10.4 | `/inicio` | Depois de entrar, clique em Sair: volta para `/entrar`. O Voltar do navegador continua em `/entrar`, porque Sair substitui o histórico e o shell volta a checar a sessão |
+
+### Estados
+| Estado | URL |
+|---|---|
+| Entrar, padrão | `/entrar` |
+| Entrar, carregando | `/entrar?estado=carregando` (campos e botão desabilitados, "Entrando…") |
+| Entrar, erro de serviço | `/entrar?estado=erro` (o Lida não respondeu, com Tentar de novo) |
+| Entrar, vazio | Não se aplica: é um formulário, não uma lista |
+| Início, padrão | `/inicio?estado=padrao` (ou `/inicio` depois de entrar) |
+| Início, carregando | `/inicio?estado=carregando` |
+| Início, erro | `/inicio?estado=erro` |
+| Início, vazio | Não se aplica à parte: o padrão já é o estado de empresa sem dados (os três primeiros passos) |
+
+Com `?estado=`, o shell mostra a tela como o gestor inicial sem exigir entrada, para a revisão no preview. Sem `?estado=`, a checagem de sessão vale.
+
+### Componentes do DS
+`Button`, `Input`, `Label`, `Alert`, `Separator`, `Skeleton`. Novos: `src/components/app-shell.tsx` (shell do app, pedido pela fábrica), `src/components/acesso/` (tela e formulário de entrada, sessão simulada) e `src/components/inicio/tela-inicio.tsx`. Nenhum componente novo do shadcn.
+
+### Mocks
+`src/lib/mocks/acesso.ts` — o gestor inicial (Bruno Carvalho), a senha de teste, `autenticarMock` e a data de referência do Início. `src/components/acesso/sessao.ts` — sessão simulada no `sessionStorage`. O /fsf:dev troca os dois pela solução de autenticação pronta (PRD, requisitos não funcionais) e por uma sessão de verdade, checada no servidor.
+
+### Autocrítica visual
+Duas rodadas de captura (desktop e celular) de todas as rotas e estados, mais um roteiro para cada AC (`.fsf/capturas/rodada-1` e `rodada-2`); os quatro roteiros confirmaram o texto esperado.
+
+- G9 — `/entrar` no celular — a grade de duas linhas esticava o painel do nome até a metade da tela e empurrava o formulário para baixo → no celular virou coluna, com o painel na altura do conteúdo.
+- Hierarquia — `/inicio?estado=erro` — o link Tentar de novo dentro do `AlertDescription` herdava o sublinhado do alerta e perdia o contorno → saiu de dentro do alerta e virou um botão `outline` abaixo dele. Corrigido depois da rodada 2 e conferido só no build e no código, sem nova captura (limite de duas rodadas).
+- G8 — `/inicio` — a tela não tem botão de ação principal: o primeiro passo, Convidar o time, aparece marcado como "Próximo passo" e vira botão quando a story #11 existir. Mantido de propósito, para não ter botão que não leva a lugar nenhum.
+- G6, G7 — `/inicio` — sem hero de boas-vindas e sem cartões de KPI: os primeiros passos são uma lista numerada (números em mono, como o DS pede), separada por linhas.
+- G14, G17 — mensagens dizem o que houve e o que fazer ("E-mail ou senha incorretos. Confira os dois campos e tente de novo."), sem "Ops!" nem "Bem-vindo de volta!".
+- G1–G5, G10–G13, G15, G16 — não aparecem.
 
 ## Técnica
 
