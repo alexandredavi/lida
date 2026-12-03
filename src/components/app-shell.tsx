@@ -2,14 +2,27 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { GESTOR_INICIAL } from "@/lib/mocks/acesso";
+import { PROFISSIONAL_PROTOTIPO } from "@/lib/mocks/time";
 import type { Pessoa } from "@/lib/types/acesso";
 import { apagarSessao, assinarSessao, interpretarSessao, lerSessaoBruta } from "./acesso/sessao";
 
-const NAVEGACAO = [{ href: "/inicio", rotulo: "Início" }];
+const NAVEGACAO = [
+  { href: "/inicio", rotulo: "Início" },
+  { href: "/time", rotulo: "Time" },
+];
+
+const PessoaAtual = createContext<Pessoa | null>(null);
+
+// Quem está usando o Lida agora. Só existe dentro do AppShell, que espera a sessão antes de renderizar a página.
+export function usePessoaAtual(): Pessoa {
+  const pessoa = useContext(PessoaAtual);
+  if (!pessoa) throw new Error("usePessoaAtual fora do AppShell");
+  return pessoa;
+}
 
 const PAPEL: Record<Pessoa["papel"], string> = { gestor: "Gestor", profissional: "Profissional" };
 
@@ -22,10 +35,13 @@ function useSessao(): Pessoa | null | undefined {
 export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const simulando = useSearchParams().has("estado");
+  const params = useSearchParams();
+  const comoProfissional = params.get("como") === "profissional";
+  const simulando = params.has("estado") || comoProfissional;
   const sessao = useSessao();
   // Com ?estado= a revisão do protótipo vê a tela como o gestor inicial, sem precisar entrar.
-  const pessoa = simulando ? GESTOR_INICIAL : sessao;
+  // Com ?como=profissional, como uma profissional do time (story #11).
+  const pessoa = simulando ? (comoProfissional ? PROFISSIONAL_PROTOTIPO : GESTOR_INICIAL) : sessao;
 
   useEffect(() => {
     if (pessoa === null) router.replace("/entrar");
@@ -70,7 +86,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </div>
       </header>
-      <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">{children}</div>
+      <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
+        <PessoaAtual.Provider value={pessoa}>{children}</PessoaAtual.Provider>
+      </div>
     </div>
   );
 }
