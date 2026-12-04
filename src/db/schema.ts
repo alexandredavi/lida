@@ -67,6 +67,27 @@ export const account = pgTable(
   (t) => [index("account_user_id_idx").on(t.userId)],
 );
 
+// #11 — Convite. O token nunca é gravado, só o SHA-256 dele. A #12 consome o convite.
+export const convite = pgTable(
+  "convite",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull().unique(),
+    nome: text("nome").notNull(),
+    papel: text("papel").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiraEm: timestamp("expira_em", { withTimezone: true }).notNull(),
+    convidadoPorId: text("convidado_por_id")
+      .notNull()
+      .references(() => user.id),
+    createdAt: criadoEm(),
+  },
+  (t) => [
+    check("convite_papel_check", sql`${t.papel} in ('gestor', 'profissional')`),
+    index("convite_convidado_por_id_idx").on(t.convidadoPorId),
+  ],
+);
+
 export const verification = pgTable("verification", {
   id: text("id").primaryKey(),
   identifier: text("identifier").notNull(),

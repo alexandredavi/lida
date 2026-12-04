@@ -2,7 +2,7 @@
 issue: 11
 epic: 4
 slug: convidar-pessoa
-status: spec
+status: dev
 ---
 
 # #11 — Convidar uma pessoa
@@ -207,3 +207,11 @@ Migração gerada por `npm run db:generate`: só uma tabela nova, logo aditiva. 
 - Padrão novo: depois de escrever, a action chama `revalidatePath` da rota da lista; e-mails saem por `src/lib/email.ts`. Ambos em `docs/arquitetura.md`.
 - Não há ajuste de teste de aceite: a seção Design não aponta nenhum.
 - Esta spec tem 5 escolhas do Mr. Whiz, marcadas acima.
+
+### Notas de implementação
+
+- `listarTime` devolve `MembroDoTime` (com `convidadoEm` como `Date`), tipo exportado do próprio domínio; a página converte para o `Membro` da tela (dd/mm).
+- `criarConvite` guarda o SHA-256 em hexadecimal; `gerarTokenConvite` devolve o token com 43 caracteres base64url.
+- O envio do e-mail fica em `enviarConviteEmail` (com `montarConviteEmail` auxiliar) e aceita `env` e `fetch` por parâmetro, para o teste de unidade.
+- `dataCurta` foi acrescentada a `src/lib/formato.ts` (a #10 já o havia criado).
+- O reset do harness cria o profissional com `LIDA_PROFISSIONAL_*` definidas no `playwright.config.ts`, que também fixa `EMAIL_TRANSPORTE=log`.

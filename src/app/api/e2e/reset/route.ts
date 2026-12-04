@@ -5,7 +5,7 @@ import { is, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { getDb } from "@/db";
 import * as schema from "@/db/schema";
-import { dadosGestorDoAmbiente, instalarGestorInicial } from "@/lib/instalacao";
+import { dadosGestorDoAmbiente, dadosProfissionalDoAmbiente, instalarGestorInicial, instalarProfissionalDeTeste } from "@/lib/instalacao";
 
 export async function POST() {
   if (process.env.E2E !== "1") return new Response("Reset só existe com E2E=1.", { status: 403 });
@@ -26,5 +26,8 @@ export async function POST() {
   // e os dados de LIDA_GESTOR_* (definidos no playwright.config.ts, só para o teste).
   const gestor = dadosGestorDoAmbiente();
   if (gestor) await instalarGestorInicial(gestor);
-  return Response.json({ ok: true, tabelas: tabelas.length, gestor: Boolean(gestor) });
+  // #11: o profissional do AC-11.3 (sem outra story que aceite convites ainda), só no ambiente de teste.
+  const profissional = dadosProfissionalDoAmbiente();
+  if (profissional) await instalarProfissionalDeTeste(profissional);
+  return Response.json({ ok: true, tabelas: tabelas.length, gestor: Boolean(gestor), profissional: Boolean(profissional) });
 }

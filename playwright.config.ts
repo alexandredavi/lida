@@ -11,6 +11,11 @@ const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${PORT}`;
 process.env.LIDA_GESTOR_NOME ??= "Bruno Carvalho";
 process.env.LIDA_GESTOR_EMAIL ??= "bruno.carvalho@estudiopaineira.com.br";
 process.env.LIDA_GESTOR_SENHA ??= "senha-so-do-teste-e2e";
+// #11: a profissional que o reset recria (AC-11.3) e o e-mail em modo log (nada sai do teste).
+process.env.LIDA_PROFISSIONAL_NOME ??= "Larissa Nogueira";
+process.env.LIDA_PROFISSIONAL_EMAIL ??= "larissa.nogueira@estudiopaineira.com.br";
+process.env.LIDA_PROFISSIONAL_SENHA ??= "senha-da-larissa-so-do-teste-e2e";
+process.env.EMAIL_TRANSPORTE ??= "log";
 process.env.BETTER_AUTH_SECRET ??= "segredo-so-do-teste-e2e-nao-usar-em-producao";
 process.env.BETTER_AUTH_URL ??= baseURL;
 

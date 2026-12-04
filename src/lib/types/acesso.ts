@@ -8,4 +8,7 @@ export type Pessoa = {
 };
 
 // Resultado de uma server action, usado com useActionState (docs/arquitetura.md, "Resultado da action").
-export type ResultadoAcao<Motivo extends string = string> = { ok: true } | { ok: false; motivo: Motivo; erro: string };
+// O sucesso pode levar dados para a mensagem da tela (ex.: o e-mail normalizado do convite).
+export type ResultadoAcao<Motivo extends string = string, Dados extends object = Record<never, never>> =
+  | ({ ok: true } & Dados)
+  | { ok: false; motivo: Motivo; erro: string };

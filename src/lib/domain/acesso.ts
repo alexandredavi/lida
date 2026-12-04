@@ -33,13 +33,21 @@ export async function buscarPessoaAtiva(db: Db, id: string): Promise<Pessoa | nu
 }
 
 export type ResultadoGestorInicial = { ok: true; pessoa: Pessoa } | { ok: false; erro: "ja-existe" };
+export type ResultadoPessoaComSenha = ResultadoGestorInicial;
 
-// Cria a pessoa (papel gestor) e a conta de senha num único comando SQL: sem transação no Neon HTTP.
-// Se o e-mail já existe, o INSERT da pessoa não devolve nada e a conta também não é criada.
 export async function criarGestorInicial(
   db: Db,
   dados: { nome: string; email: string; senhaHash: string },
 ): Promise<ResultadoGestorInicial> {
+  return criarPessoaComSenha(db, { ...dados, papel: "gestor" });
+}
+
+// Cria a pessoa e a conta de senha num único comando SQL: sem transação no Neon HTTP.
+// Se o e-mail já existe, o INSERT da pessoa não devolve nada e a conta também não é criada.
+export async function criarPessoaComSenha(
+  db: Db,
+  dados: { nome: string; email: string; papel: Papel; senhaHash: string },
+): Promise<ResultadoPessoaComSenha> {
   const idPessoa = crypto.randomUUID();
   const idConta = crypto.randomUUID();
   const email = normalizarEmail(dados.email);
@@ -48,7 +56,7 @@ export async function criarGestorInicial(
   const resultado = await db.execute(sql`
     with nova as (
       insert into "user" (id, name, email, papel, ativo)
-      values (${idPessoa}, ${nome}, ${email}, 'gestor', true)
+      values (${idPessoa}, ${nome}, ${email}, ${dados.papel}, true)
       on conflict (email) do nothing
       returning id, name, email, papel
     ),
