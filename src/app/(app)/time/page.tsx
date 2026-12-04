@@ -15,7 +15,7 @@ export default function TimePage({ searchParams }: PageProps<"/time">) {
 }
 
 async function Conteudo({ searchParams }: Pick<PageProps<"/time">, "searchParams">) {
-  const { estado } = await searchParams;
+  const { estado, como } = await searchParams;
   const valido = ESTADOS.find((e) => e === estado);
-  return <TelaTime estado={valido} />;
+  return <TelaTime estado={valido} comoProfissional={como === "profissional"} />;
 }

@@ -1,14 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { sair } from "@/app/(app)/actions";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { GESTOR_INICIAL } from "@/lib/mocks/acesso";
-import { PROFISSIONAL_PROTOTIPO } from "@/lib/mocks/time";
 import type { Pessoa } from "@/lib/types/acesso";
-import { apagarSessao, assinarSessao, interpretarSessao, lerSessaoBruta } from "./acesso/sessao";
 
 const NAVEGACAO = [
   { href: "/inicio", rotulo: "Início" },
@@ -17,7 +15,7 @@ const NAVEGACAO = [
 
 const PessoaAtual = createContext<Pessoa | null>(null);
 
-// Quem está usando o Lida agora. Só existe dentro do AppShell, que espera a sessão antes de renderizar a página.
+// Quem está usando o Lida agora. A pessoa vem do servidor (src/app/(app)/layout.tsx), que já conferiu a sessão.
 export function usePessoaAtual(): Pessoa {
   const pessoa = useContext(PessoaAtual);
   if (!pessoa) throw new Error("usePessoaAtual fora do AppShell");
@@ -26,33 +24,19 @@ export function usePessoaAtual(): Pessoa {
 
 const PAPEL: Record<Pessoa["papel"], string> = { gestor: "Gestor", profissional: "Profissional" };
 
-// undefined = ainda não leu a sessão (render do servidor e hidratação).
-function useSessao(): Pessoa | null | undefined {
-  const bruta = useSyncExternalStore(assinarSessao, lerSessaoBruta, () => undefined);
-  return bruta === undefined ? undefined : interpretarSessao(bruta);
-}
-
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ pessoa, children }: { pessoa: Pessoa; children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const params = useSearchParams();
-  const comoProfissional = params.get("como") === "profissional";
-  const simulando = params.has("estado") || comoProfissional;
-  const sessao = useSessao();
-  // Com ?estado= a revisão do protótipo vê a tela como o gestor inicial, sem precisar entrar.
-  // Com ?como=profissional, como uma profissional do time (story #11).
-  const pessoa = simulando ? (comoProfissional ? PROFISSIONAL_PROTOTIPO : GESTOR_INICIAL) : sessao;
 
+  // AC-10.4: se o navegador restaurar esta página do cache de ida e volta depois de sair,
+  // pede ao servidor para conferir a sessão de novo (sem sessão, o layout manda para /entrar).
   useEffect(() => {
-    if (pessoa === null) router.replace("/entrar");
-  }, [pessoa, router]);
-
-  if (!pessoa) return <ShellCarregando />;
-
-  function sair() {
-    apagarSessao();
-    router.replace("/entrar");
-  }
+    function aoMostrar(evento: PageTransitionEvent) {
+      if (evento.persisted) router.refresh();
+    }
+    window.addEventListener("pageshow", aoMostrar);
+    return () => window.removeEventListener("pageshow", aoMostrar);
+  }, [router]);
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -80,9 +64,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span className="font-medium">{pessoa.nome}</span>
               <span className="text-muted-foreground"> · {PAPEL[pessoa.papel]}</span>
             </p>
-            <Button variant="outline" size="sm" onClick={sair}>
-              Sair
-            </Button>
+            <form action={sair}>
+              <Button type="submit" variant="outline" size="sm">
+                Sair
+              </Button>
+            </form>
           </div>
         </div>
       </header>

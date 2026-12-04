@@ -8,8 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { MEMBROS_TIME, TIME_SO_COM_GESTOR } from "@/lib/mocks/time";
-import type { Papel } from "@/lib/types/acesso";
+import { MEMBROS_TIME, PROFISSIONAL_PROTOTIPO } from "@/lib/mocks/time";
+import type { Papel, Pessoa } from "@/lib/types/acesso";
 import type { Membro } from "@/lib/types/time";
 import { FormConvite } from "./form-convite";
 
@@ -17,14 +17,25 @@ export type EstadoTime = "padrao" | "vazio" | "carregando" | "erro";
 
 const PAPEL: Record<Papel, string> = { gestor: "Gestor", profissional: "Profissional" };
 
-export function TelaTime({ estado = "padrao" }: { estado?: EstadoTime }) {
+export function TelaTime({
+  estado = "padrao",
+  comoProfissional = false,
+}: {
+  estado?: EstadoTime;
+  comoProfissional?: boolean;
+}) {
+  const logada = usePessoaAtual();
   if (estado === "carregando") return <TimeCarregando />;
   if (estado === "erro") return <TimeErro />;
-  return <TimeCarregado inicial={estado === "vazio" ? TIME_SO_COM_GESTOR : MEMBROS_TIME} />;
+  const voce: Membro = { ...logada, situacao: "ativo" };
+  const outros = MEMBROS_TIME.filter((m) => m.email !== logada.email);
+  // Protótipo da #11: ?como=profissional mostra a visão de uma profissional; ?estado=vazio, o time só com você.
+  const pessoa = comoProfissional ? PROFISSIONAL_PROTOTIPO : logada;
+  const inicial = estado === "vazio" ? [voce] : [voce, ...outros];
+  return <TimeCarregado inicial={inicial} pessoa={pessoa} />;
 }
 
-function TimeCarregado({ inicial }: { inicial: Membro[] }) {
-  const pessoa = usePessoaAtual();
+function TimeCarregado({ inicial, pessoa }: { inicial: Membro[]; pessoa: Pessoa }) {
   const [membros, setMembros] = useState(inicial);
   const ehGestor = pessoa.papel === "gestor";
   const soVoce = membros.length === 1;

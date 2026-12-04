@@ -2,7 +2,7 @@
 issue: 10
 epic: 4
 slug: entrar-no-lida
-status: spec
+status: dev
 ---
 
 # #10 — Entrar no Lida
@@ -213,3 +213,15 @@ Primeira migração gerada por `npm run db:generate` (tudo é tabela nova, logo 
 - Primeira story com dados: o dev cria `src/db/index.ts` (`getDb()`, tipo `Db`, PGlite ou Neon pelo ambiente), `drizzle.config.ts`, os scripts `db:generate` e `db:migrate`, o Vitest e o Playwright com o reset do banco antes de cada teste, já que o repo ainda não tem nada disso.
 - O gestor inicial vem do script de instalação, e o teste de aceite o recria no reset; a senha de teste fica no ambiente do teste (`LIDA_GESTOR_*`), nunca no código de produção. As credenciais do protótipo (`bruno.carvalho@…` e `paineira-2026`) saem do código com o mock.
 - Padrão novo: formato de resultado `ResultadoAcao` e o jeito de a action avisar a tela, registrados em `docs/arquitetura.md` (esta spec tem 5 escolhas do Mr. Whiz, marcadas acima).
+
+### Notas de implementação
+
+- **Dev rodado localmente** (`/fsf:dev 10 --local`): o Mr. Whiz parou a etapa dev sem abrir PR. O conserto do Mr. Whiz segue à parte.
+- **Transação no Better Auth:** o adaptador Drizzle da biblioteca (1.7) só abre `db.transaction()` com o provedor MySQL. Com `provider: "pg"` e `transaction` desligado (o padrão), as operações de entrar, sair e ler a sessão não usam transação: o risco registrado acima não se confirmou.
+- **Erro da biblioteca:** `instanceof APIError` falha na action (a classe vem de outra cópia do pacote), então `src/app/entrar/actions.ts` lê o `statusCode` do erro: 401/400 viram credenciais incorretas, 429 vira limite. Achado ao testar no navegador, onde a senha errada caía em "O Lida não respondeu".
+- **Limite de tentativas:** o da biblioteca vale para as rotas HTTP `/api/auth/*`; a action chama `auth.api` direto, então o motivo `limite` só aparece se a biblioteca devolver 429 também nesse caminho.
+- **Reset do E2E:** `src/app/api/e2e/reset/route.ts` recria o gestor com `instalarGestorInicial` (`src/lib/instalacao.ts`, a mesma rotina do script) quando `LIDA_GESTOR_*` existe. O `playwright.config.ts` define `LIDA_GESTOR_*`, `BETTER_AUTH_SECRET` e `BETTER_AUTH_URL` só para o teste.
+- **Scripts novos:** `npm run db:migrate` (`drizzle-kit migrate`, aplica `./drizzle` no banco de `DATABASE_URL`) e `npm run gestor:criar` (`tsx`, lê o `.env.local` se existir). O script recusa rodar sem `DATABASE_URL` nem `PGLITE_DIR`, para não criar o gestor num banco em memória.
+- **Tela de entrar:** o botão "Tentar de novo" dentro do alerta de serviço saiu: com a action, tentar de novo é clicar em Entrar outra vez.
+- **Protótipo da #11 (`/time`):** continua com mocks, mas agora em cima da sessão real. A pessoa logada entra na frente da lista do mock; `?estado=` e `?como=profissional` passaram do shell para a própria página do Time e só mudam a visão dela, sem pular a entrada. O /fsf:dev da #11 apaga isso junto com os mocks dela.
+- **Proxy:** `src/proxy.ts` deixa passar `/entrar`, `/api/*`, `/design` e os arquivos do Next; o resto sem cookie de sessão vai para `/entrar`, e as páginas internas saem com `Cache-Control: no-store`.
