@@ -7,7 +7,7 @@ import { getDb } from "@/db";
 import * as schema from "@/db/schema";
 import { dadosGestorDoAmbiente, dadosProfissionalDoAmbiente, instalarGestorInicial, instalarProfissionalDeTeste } from "@/lib/instalacao";
 
-export async function POST() {
+export async function POST(request: Request) {
   if (process.env.E2E !== "1") return new Response("Reset só existe com E2E=1.", { status: 403 });
   if (process.env.DATABASE_URL || process.env.VERCEL_ENV) {
     return new Response("Reset recusado: DATABASE_URL/VERCEL_ENV definidos. O E2E roda só com o banco local em memória.", { status: 403 });
@@ -27,7 +27,9 @@ export async function POST() {
   const gestor = dadosGestorDoAmbiente();
   if (gestor) await instalarGestorInicial(gestor);
   // #11: o profissional do AC-11.3 (sem outra story que aceite convites ainda), só no ambiente de teste.
-  const profissional = dadosProfissionalDoAmbiente();
+  // Com ?sem-profissional=1 o time fica só com o gestor (AC-11.4).
+  const semProfissional = new URL(request.url).searchParams.get("sem-profissional") === "1";
+  const profissional = semProfissional ? null : dadosProfissionalDoAmbiente();
   if (profissional) await instalarProfissionalDeTeste(profissional);
   return Response.json({ ok: true, tabelas: tabelas.length, gestor: Boolean(gestor), profissional: Boolean(profissional) });
 }
