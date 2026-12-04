@@ -1,21 +1,21 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { Suspense } from "react";
-import { TelaInicio, type EstadoInicio } from "@/components/inicio/tela-inicio";
+import { InicioCarregando, TelaInicio } from "@/components/inicio/tela-inicio";
+import { hojePorExtenso } from "@/lib/formato";
 
 export const metadata: Metadata = { title: "Início · Lida" };
 
-const ESTADOS: EstadoInicio[] = ["padrao", "carregando", "erro"];
-
-export default function InicioPage({ searchParams }: PageProps<"/inicio">) {
+export default function InicioPage() {
   return (
-    <Suspense fallback={<TelaInicio estado="carregando" />}>
-      <Conteudo searchParams={searchParams} />
+    <Suspense fallback={<InicioCarregando />}>
+      <Conteudo />
     </Suspense>
   );
 }
 
-async function Conteudo({ searchParams }: Pick<PageProps<"/inicio">, "searchParams">) {
-  const { estado } = await searchParams;
-  const valido = ESTADOS.find((e) => e === estado);
-  return <TelaInicio estado={valido} />;
+async function Conteudo() {
+  // A data é a de hoje, a cada requisição (não a do build).
+  await connection();
+  return <TelaInicio hoje={hojePorExtenso()} />;
 }

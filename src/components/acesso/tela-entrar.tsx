@@ -1,6 +1,6 @@
-import { FormEntrar, type EstadoEntrar } from "./form-entrar";
+import { FormEntrar } from "./form-entrar";
 
-export function TelaEntrar({ estado }: { estado?: EstadoEntrar }) {
+export function TelaEntrar() {
   return (
     <main className="flex min-h-screen flex-col lg:grid lg:grid-cols-2">
       <section className="flex flex-col justify-between gap-6 border-b bg-muted p-6 sm:p-10 lg:gap-10 lg:border-r lg:border-b-0">
@@ -13,7 +13,7 @@ export function TelaEntrar({ estado }: { estado?: EstadoEntrar }) {
         </div>
       </section>
       <section className="flex flex-1 items-start justify-center p-6 sm:p-10 lg:items-center">
-        <FormEntrar estado={estado} />
+        <FormEntrar />
       </section>
     </main>
   );

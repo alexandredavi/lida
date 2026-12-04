@@ -1,0 +1,16 @@
+// Formatos de exibição. Datas ficam em UTC no banco e aparecem no fuso de São Paulo.
+const FUSO = "America/Sao_Paulo";
+
+const dataPorExtenso = new Intl.DateTimeFormat("pt-BR", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: FUSO,
+});
+
+// Ex.: "Quarta-feira, 2 de dezembro de 2026".
+export function hojePorExtenso(agora: Date = new Date()): string {
+  const texto = dataPorExtenso.format(agora);
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}

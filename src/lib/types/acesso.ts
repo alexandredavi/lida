@@ -7,6 +7,5 @@ export type Pessoa = {
   papel: Papel;
 };
 
-export type ResultadoEntrada =
-  | { ok: true; pessoa: Pessoa }
-  | { ok: false; motivo: "credenciais-invalidas" };
+// Resultado de uma server action, usado com useActionState (docs/arquitetura.md, "Resultado da action").
+export type ResultadoAcao<Motivo extends string = string> = { ok: true } | { ok: false; motivo: Motivo; erro: string };

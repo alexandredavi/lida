@@ -1,0 +1,98 @@
+import { eq } from "drizzle-orm";
+import { describe, expect, it } from "vitest";
+import { account, user } from "@/db/schema";
+import { criarDbDeTeste } from "@/db/testing";
+import { buscarPessoaAtiva, buscarPessoaAtivaPorEmail, criarGestorInicial, normalizarEmail } from "./acesso";
+
+const GESTOR = { nome: "Helena Duarte Moraes", email: "helena.moraes@estudiopaineira.com.br", senhaHash: "hash-de-teste" };
+
+describe("normalizarEmail", () => {
+  it("tira espaços das pontas e põe em minúsculas", () => {
+    expect(normalizarEmail("  Helena.Moraes@EstudioPaineira.com.br ")).toBe("helena.moraes@estudiopaineira.com.br");
+  });
+
+  it("não mexe no meio do e-mail", () => {
+    expect(normalizarEmail("caio.mendes+lida@gmail.com")).toBe("caio.mendes+lida@gmail.com");
+  });
+});
+
+describe("criarGestorInicial", () => {
+  it("cria a pessoa como gestor ativo e a conta de senha", async () => {
+    const db = await criarDbDeTeste();
+    const resultado = await criarGestorInicial(db, { ...GESTOR, email: " Helena.Moraes@estudiopaineira.com.br" });
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.pessoa).toMatchObject({ nome: "Helena Duarte Moraes", email: GESTOR.email, papel: "gestor" });
+
+    const [pessoa] = await db.select().from(user).where(eq(user.id, resultado.pessoa.id));
+    expect(pessoa.ativo).toBe(true);
+    const contas = await db.select().from(account).where(eq(account.userId, resultado.pessoa.id));
+    expect(contas).toHaveLength(1);
+    expect(contas[0]).toMatchObject({ providerId: "credential", accountId: resultado.pessoa.id, password: "hash-de-teste" });
+  });
+
+  it("não cria nada quando o e-mail já existe", async () => {
+    const db = await criarDbDeTeste();
+    await criarGestorInicial(db, GESTOR);
+
+    const repetido = await criarGestorInicial(db, { ...GESTOR, nome: "Outra pessoa", senhaHash: "outro-hash" });
+
+    expect(repetido).toEqual({ ok: false, erro: "ja-existe" });
+    expect(await db.select().from(user)).toHaveLength(1);
+    expect(await db.select().from(account)).toHaveLength(1);
+  });
+});
+
+describe("buscarPessoaAtivaPorEmail", () => {
+  it("acha a pessoa ativa pelo e-mail, sem diferença de maiúsculas", async () => {
+    const db = await criarDbDeTeste();
+    await criarGestorInicial(db, GESTOR);
+
+    const pessoa = await buscarPessoaAtivaPorEmail(db, "HELENA.MORAES@estudiopaineira.com.br ");
+
+    expect(pessoa).toMatchObject({ nome: "Helena Duarte Moraes", papel: "gestor" });
+  });
+
+  it("devolve null para e-mail que não existe", async () => {
+    const db = await criarDbDeTeste();
+    await criarGestorInicial(db, GESTOR);
+
+    expect(await buscarPessoaAtivaPorEmail(db, "rafael.tavares.sa@gmail.com")).toBeNull();
+  });
+
+  it("devolve null para pessoa inativa", async () => {
+    const db = await criarDbDeTeste();
+    const criado = await criarGestorInicial(db, GESTOR);
+    if (!criado.ok) throw new Error("gestor não criado");
+    await db.update(user).set({ ativo: false }).where(eq(user.id, criado.pessoa.id));
+
+    expect(await buscarPessoaAtivaPorEmail(db, GESTOR.email)).toBeNull();
+  });
+});
+
+describe("buscarPessoaAtiva", () => {
+  it("devolve id, nome, e-mail e papel da pessoa ativa", async () => {
+    const db = await criarDbDeTeste();
+    const criado = await criarGestorInicial(db, GESTOR);
+    if (!criado.ok) throw new Error("gestor não criado");
+
+    expect(await buscarPessoaAtiva(db, criado.pessoa.id)).toEqual(criado.pessoa);
+  });
+
+  it("devolve null para id inexistente", async () => {
+    const db = await criarDbDeTeste();
+
+    expect(await buscarPessoaAtiva(db, "id-que-nao-existe")).toBeNull();
+  });
+
+  it("deixa de devolver a pessoa depois de inativada", async () => {
+    const db = await criarDbDeTeste();
+    const criado = await criarGestorInicial(db, GESTOR);
+    if (!criado.ok) throw new Error("gestor não criado");
+
+    await db.update(user).set({ ativo: false }).where(eq(user.id, criado.pessoa.id));
+
+    expect(await buscarPessoaAtiva(db, criado.pessoa.id)).toBeNull();
+  });
+});

@@ -1,11 +1,5 @@
-import Link from "next/link";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { buttonVariants } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import { HOJE_PROTOTIPO } from "@/lib/mocks/acesso";
-
-export type EstadoInicio = "padrao" | "carregando" | "erro";
 
 const PASSOS = [
   {
@@ -22,16 +16,14 @@ const PASSOS = [
   },
 ];
 
-export function TelaInicio({ estado = "padrao" }: { estado?: EstadoInicio }) {
+export function TelaInicio({ hoje }: { hoje: string }) {
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-1">
         <h1 className="font-heading text-3xl font-semibold tracking-tight">Início</h1>
-        <p className="text-sm text-muted-foreground">{HOJE_PROTOTIPO}</p>
+        <p className="text-sm text-muted-foreground">{hoje}</p>
       </div>
-      {estado === "carregando" && <InicioCarregando />}
-      {estado === "erro" && <InicioErro />}
-      {estado === "padrao" && <PrimeirosPassos />}
+      <PrimeirosPassos />
     </div>
   );
 }
@@ -66,7 +58,7 @@ function PrimeirosPassos() {
   );
 }
 
-function InicioCarregando() {
+export function InicioCarregando() {
   return (
     <div className="flex max-w-2xl flex-col gap-4" aria-busy="true" aria-label="Carregando o início">
       <Skeleton className="h-6 w-72" />
@@ -74,20 +66,6 @@ function InicioCarregando() {
       {PASSOS.map((p) => (
         <Skeleton key={p.titulo} className="h-14 w-full" />
       ))}
-    </div>
-  );
-}
-
-function InicioErro() {
-  return (
-    <div className="flex max-w-2xl flex-col items-start gap-3">
-      <Alert variant="destructive">
-        <AlertTitle>Não foi possível carregar o início</AlertTitle>
-        <AlertDescription>O Lida não respondeu. Nada foi perdido; tente de novo.</AlertDescription>
-      </Alert>
-      <Link href="/inicio" className={buttonVariants({ variant: "outline", size: "sm" })}>
-        Tentar de novo
-      </Link>
     </div>
   );
 }

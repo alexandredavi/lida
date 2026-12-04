@@ -1,9 +1,8 @@
 // Mock do protótipo da story #11 (Convidar uma pessoa). O /fsf:dev troca pela tabela de pessoas e convites e pelo envio real do e-mail.
-import { GESTOR_INICIAL } from "@/lib/mocks/acesso";
 import type { Pessoa } from "@/lib/types/acesso";
 import type { Membro, NovoConvite, ResultadoConvite } from "@/lib/types/time";
 
-// Quem a revisão vê com ?como=profissional (AC-11.3).
+// Quem a revisão vê com ?como=profissional (AC-11.3). Só muda a visão desta tela, não o acesso.
 export const PROFISSIONAL_PROTOTIPO: Pessoa = {
   id: "p-004",
   nome: "Larissa Nogueira",
@@ -11,8 +10,8 @@ export const PROFISSIONAL_PROTOTIPO: Pessoa = {
   papel: "profissional",
 };
 
+// O resto do time; a pessoa logada (sessão real, #10) entra na frente da lista.
 export const MEMBROS_TIME: Membro[] = [
-  { ...GESTOR_INICIAL, situacao: "ativo" },
   {
     id: "p-002",
     nome: "Helena Duarte Moraes",
@@ -38,8 +37,6 @@ export const MEMBROS_TIME: Membro[] = [
   },
 ];
 
-// Time recém-criado: só o gestor que instalou o Lida (AC-11.4).
-export const TIME_SO_COM_GESTOR: Membro[] = [{ ...GESTOR_INICIAL, situacao: "ativo" }];
 
 // Data de hoje no protótipo (a tela não lê o relógio).
 const HOJE_DD_MM = "02/12";
