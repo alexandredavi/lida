@@ -36,3 +36,5 @@ Uma linha por padrão: o que é, onde está o exemplo e a spec que o criou. Ex.:
 | Tipos da tela | A tela recebe tipos de `src/lib/types/<area>.ts`, nunca do schema do banco | `src/lib/types/acesso.ts` | #10 |
 | Sessão no servidor | Leitura da pessoa logada só por `obterPessoaAtual()`; páginas internas ficam no grupo `src/app/(app)`, que confere a sessão no layout dentro de `<Suspense>` | `src/lib/sessao.ts` | #10 |
 | Erro de rota | Cada grupo de rotas com dados tem `error.tsx` com mensagem no tom do DS e "Tentar de novo" (`reset()`) | `src/app/(app)/error.tsx` | #10 |
+| Aviso da action à tela | Action que grava e fica na mesma página chama `revalidatePath("/<rota>")` e devolve `ResultadoAcao`; o sucesso pode levar dados (`{ ok: true, ... }`) para a mensagem | `src/app/(app)/time/actions.ts` | #11 |
+| E-mail | Todo e-mail sai por `src/lib/email.ts` (Resend por HTTP em preview e produção; em dev e teste só vai para o log). Domínio e actions nunca chamam o provedor direto | `src/lib/email.ts` | #11 |
