@@ -1,14 +1,13 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useActionState, useState } from "react";
+import { convidarPessoa } from "@/app/(app)/time/actions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { convidarMock } from "@/lib/mocks/time";
 import type { Papel } from "@/lib/types/acesso";
-import type { Membro } from "@/lib/types/time";
 
 const PAPEIS: { value: Papel; label: string; explica: string }[] = [
   {
@@ -23,47 +22,28 @@ const PAPEIS: { value: Papel; label: string; explica: string }[] = [
   },
 ];
 
-type Retorno =
-  | { tipo: "enviado"; email: string }
-  | { tipo: "ja-no-time"; email: string }
-  | { tipo: "convite-pendente"; email: string }
-  | null;
-
-export function FormConvite({
-  time,
-  primeiro,
-  aoConvidar,
-}: {
-  time: Membro[];
-  primeiro: boolean;
-  aoConvidar: (novo: Membro) => void;
-}) {
+export function FormConvite({ primeiro }: { primeiro: boolean }) {
+  const [resultado, acao, enviando] = useActionState(convidarPessoa, null);
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
   const [papel, setPapel] = useState<Papel>("profissional");
-  const [enviando, setEnviando] = useState(false);
-  const [retorno, setRetorno] = useState<Retorno>(null);
+  const [editadoDepoisDoErro, setEditadoDepoisDoErro] = useState(false);
+  const [resultadoVisto, setResultadoVisto] = useState<typeof resultado>(null);
 
-  const recusado = retorno?.tipo === "ja-no-time" || retorno?.tipo === "convite-pendente";
-
-  function convidar(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    setRetorno(null);
-    setEnviando(true);
-    // Simula a gravação do convite e o envio do e-mail.
-    window.setTimeout(() => {
-      const resultado = convidarMock(time, { nome, email, papel });
-      setEnviando(false);
-      if (!resultado.ok) {
-        setRetorno({ tipo: resultado.motivo, email: resultado.email });
-        return;
-      }
-      aoConvidar(resultado.membro);
-      setRetorno({ tipo: "enviado", email: resultado.membro.email });
+  // Quando a action responde: limpa os campos no sucesso e volta a mostrar o erro do e-mail.
+  if (resultado !== resultadoVisto) {
+    setResultadoVisto(resultado);
+    setEditadoDepoisDoErro(false);
+    if (resultado?.ok) {
       setNome("");
       setEmail("");
-    }, 500);
+    }
   }
+
+  const erro = resultado && !resultado.ok ? resultado : null;
+  const erroDoEmail = erro && (erro.motivo === "ja-no-time" || erro.motivo === "convite-pendente") && !editadoDepoisDoErro;
+  const erroGeral = erro && !erroDoEmail && !editadoDepoisDoErro && erro.motivo !== "validacao" ? erro : null;
+  const erroValidacao = erro && erro.motivo === "validacao" && !editadoDepoisDoErro ? erro : null;
 
   return (
     <Card>
@@ -74,11 +54,12 @@ export function FormConvite({
         <CardDescription>O Lida manda um e-mail com o link para criar a senha. O link vale 7 dias.</CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={convidar} className="flex flex-col gap-4">
+        <form action={acao} className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
             <Label htmlFor="convite-nome">Nome</Label>
             <Input
               id="convite-nome"
+              name="nome"
               autoComplete="off"
               placeholder="Como a pessoa aparece no time"
               required
@@ -91,32 +72,29 @@ export function FormConvite({
             <Label htmlFor="convite-email">E-mail</Label>
             <Input
               id="convite-email"
+              name="email"
               type="email"
               autoComplete="off"
               placeholder="nome@empresa.com.br"
               required
               disabled={enviando}
-              aria-invalid={recusado || undefined}
-              aria-describedby={recusado ? "convite-recusado" : undefined}
+              aria-invalid={erroDoEmail || undefined}
+              aria-describedby={erroDoEmail ? "convite-recusado" : undefined}
               value={email}
               onChange={(e) => {
                 setEmail(e.target.value);
-                if (recusado) setRetorno(null);
+                setEditadoDepoisDoErro(true);
               }}
             />
-            {retorno?.tipo === "ja-no-time" && (
+            {erroDoEmail && (
               <p id="convite-recusado" role="alert" className="text-sm text-destructive">
-                {retorno.email} já está no time. Nenhum convite foi enviado.
-              </p>
-            )}
-            {retorno?.tipo === "convite-pendente" && (
-              <p id="convite-recusado" role="alert" className="text-sm text-destructive">
-                {retorno.email} já tem um convite pendente. Nenhum convite novo foi enviado.
+                {erro.erro}
               </p>
             )}
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="convite-papel">Papel</Label>
+            <input type="hidden" name="papel" value={papel} />
             <Select
               items={PAPEIS}
               value={papel}
@@ -139,10 +117,15 @@ export function FormConvite({
           <Button type="submit" disabled={enviando} className="self-start">
             {enviando ? "Enviando convite…" : "Enviar convite"}
           </Button>
+          {(erroGeral || erroValidacao) && (
+            <p role="alert" className="text-sm text-destructive">
+              {(erroGeral ?? erroValidacao)?.erro}
+            </p>
+          )}
           <p role="status" className="text-sm">
-            {retorno?.tipo === "enviado" && (
+            {resultado?.ok && (
               <>
-                Convite enviado para <span className="font-medium break-all">{retorno.email}</span>.
+                Convite enviado para <span className="font-medium break-all">{resultado.email}</span>.
               </>
             )}
           </p>

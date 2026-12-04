@@ -14,3 +14,10 @@ export function hojePorExtenso(agora: Date = new Date()): string {
   const texto = dataPorExtenso.format(agora);
   return texto.charAt(0).toUpperCase() + texto.slice(1);
 }
+
+const diaEMes = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone: FUSO });
+
+// Ex.: "02/12".
+export function dataCurta(data: Date): string {
+  return diaEMes.format(data);
+}

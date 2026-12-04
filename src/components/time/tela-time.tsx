@@ -1,42 +1,16 @@
 "use client";
 
-import Link from "next/link";
-import { useState } from "react";
-import { usePessoaAtual } from "@/components/app-shell";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { MEMBROS_TIME, PROFISSIONAL_PROTOTIPO } from "@/lib/mocks/time";
 import type { Papel, Pessoa } from "@/lib/types/acesso";
 import type { Membro } from "@/lib/types/time";
 import { FormConvite } from "./form-convite";
 
-export type EstadoTime = "padrao" | "vazio" | "carregando" | "erro";
-
 const PAPEL: Record<Papel, string> = { gestor: "Gestor", profissional: "Profissional" };
 
-export function TelaTime({
-  estado = "padrao",
-  comoProfissional = false,
-}: {
-  estado?: EstadoTime;
-  comoProfissional?: boolean;
-}) {
-  const logada = usePessoaAtual();
-  if (estado === "carregando") return <TimeCarregando />;
-  if (estado === "erro") return <TimeErro />;
-  const voce: Membro = { ...logada, situacao: "ativo" };
-  const outros = MEMBROS_TIME.filter((m) => m.email !== logada.email);
-  // Protótipo da #11: ?como=profissional mostra a visão de uma profissional; ?estado=vazio, o time só com você.
-  const pessoa = comoProfissional ? PROFISSIONAL_PROTOTIPO : logada;
-  const inicial = estado === "vazio" ? [voce] : [voce, ...outros];
-  return <TimeCarregado inicial={inicial} pessoa={pessoa} />;
-}
-
-function TimeCarregado({ inicial, pessoa }: { inicial: Membro[]; pessoa: Pessoa }) {
-  const [membros, setMembros] = useState(inicial);
+// Esconder o formulário do profissional é só visual: quem barra de verdade é a action (AC-11.3).
+export function TelaTime({ membros, pessoa }: { membros: Membro[]; pessoa: Pessoa }) {
   const ehGestor = pessoa.papel === "gestor";
   const soVoce = membros.length === 1;
 
@@ -46,11 +20,7 @@ function TimeCarregado({ inicial, pessoa }: { inicial: Membro[]; pessoa: Pessoa 
       <div className="grid gap-8 lg:grid-cols-3">
         {ehGestor && (
           <div className="lg:order-last">
-            <FormConvite
-              time={membros}
-              primeiro={soVoce}
-              aoConvidar={(novo) => setMembros((atuais) => [...atuais, novo])}
-            />
+            <FormConvite primeiro={soVoce} />
           </div>
         )}
         <section aria-labelledby="pessoas-do-time" className="flex flex-col gap-4 lg:col-span-2">
@@ -73,26 +43,22 @@ function TimeCarregado({ inicial, pessoa }: { inicial: Membro[]; pessoa: Pessoa 
   );
 }
 
-function Cabecalho({ membros }: { membros?: Membro[] }) {
-  const pendentes = membros?.filter((m) => m.situacao === "convite-pendente").length ?? 0;
-  const ativos = membros ? membros.length - pendentes : 0;
+function Cabecalho({ membros }: { membros: Membro[] }) {
+  const pendentes = membros.filter((m) => m.situacao === "convite-pendente").length;
+  const ativos = membros.length - pendentes;
   return (
     <div className="flex flex-col gap-1">
       <h1 className="font-heading text-3xl font-semibold tracking-tight">Time</h1>
-      {membros ? (
-        <p className="text-sm text-muted-foreground">
-          <span className="tabular-nums">{ativos}</span> {ativos === 1 ? "pessoa ativa" : "pessoas ativas"}
-          {pendentes > 0 && (
-            <>
-              {" · "}
-              <span className="tabular-nums">{pendentes}</span>{" "}
-              {pendentes === 1 ? "convite pendente" : "convites pendentes"}
-            </>
-          )}
-        </p>
-      ) : (
-        <p className="text-sm text-muted-foreground">Quem usa o Lida e com que papel.</p>
-      )}
+      <p className="text-sm text-muted-foreground">
+        <span className="tabular-nums">{ativos}</span> {ativos === 1 ? "pessoa ativa" : "pessoas ativas"}
+        {pendentes > 0 && (
+          <>
+            {" · "}
+            <span className="tabular-nums">{pendentes}</span>{" "}
+            {pendentes === 1 ? "convite pendente" : "convites pendentes"}
+          </>
+        )}
+      </p>
     </div>
   );
 }
@@ -158,23 +124,6 @@ export function TimeCarregando() {
             <Skeleton key={i} className="h-12 w-full" />
           ))}
         </div>
-      </div>
-    </div>
-  );
-}
-
-function TimeErro() {
-  return (
-    <div className="flex flex-col gap-8">
-      <Cabecalho />
-      <div className="flex max-w-2xl flex-col items-start gap-3">
-        <Alert variant="destructive">
-          <AlertTitle>Não foi possível carregar o time</AlertTitle>
-          <AlertDescription>O Lida não respondeu. Nenhum convite foi perdido; tente de novo.</AlertDescription>
-        </Alert>
-        <Link href="/time" className={buttonVariants({ variant: "outline", size: "sm" })}>
-          Tentar de novo
-        </Link>
       </div>
     </div>
   );

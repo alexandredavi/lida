@@ -2,7 +2,13 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { account, user } from "@/db/schema";
 import { criarDbDeTeste } from "@/db/testing";
-import { buscarPessoaAtiva, buscarPessoaAtivaPorEmail, criarGestorInicial, normalizarEmail } from "./acesso";
+import {
+  buscarPessoaAtiva,
+  buscarPessoaAtivaPorEmail,
+  criarGestorInicial,
+  criarPessoaComSenha,
+  normalizarEmail,
+} from "./acesso";
 
 const GESTOR = { nome: "Helena Duarte Moraes", email: "helena.moraes@estudiopaineira.com.br", senhaHash: "hash-de-teste" };
 
@@ -37,6 +43,45 @@ describe("criarGestorInicial", () => {
     await criarGestorInicial(db, GESTOR);
 
     const repetido = await criarGestorInicial(db, { ...GESTOR, nome: "Outra pessoa", senhaHash: "outro-hash" });
+
+    expect(repetido).toEqual({ ok: false, erro: "ja-existe" });
+    expect(await db.select().from(user)).toHaveLength(1);
+    expect(await db.select().from(account)).toHaveLength(1);
+  });
+});
+
+describe("criarPessoaComSenha", () => {
+  it("cria a pessoa com o papel pedido e a conta de senha", async () => {
+    const db = await criarDbDeTeste();
+    const resultado = await criarPessoaComSenha(db, {
+      nome: "Larissa Nogueira",
+      email: " Larissa.Nogueira@estudiopaineira.com.br",
+      papel: "profissional",
+      senhaHash: "hash-lari",
+    });
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.pessoa).toMatchObject({
+      nome: "Larissa Nogueira",
+      email: "larissa.nogueira@estudiopaineira.com.br",
+      papel: "profissional",
+    });
+    const contas = await db.select().from(account).where(eq(account.userId, resultado.pessoa.id));
+    expect(contas).toHaveLength(1);
+    expect(contas[0]).toMatchObject({ providerId: "credential", password: "hash-lari" });
+  });
+
+  it("não cria nada quando o e-mail já existe", async () => {
+    const db = await criarDbDeTeste();
+    await criarGestorInicial(db, GESTOR);
+
+    const repetido = await criarPessoaComSenha(db, {
+      nome: "Outra pessoa",
+      email: GESTOR.email,
+      papel: "profissional",
+      senhaHash: "x",
+    });
 
     expect(repetido).toEqual({ ok: false, erro: "ja-existe" });
     expect(await db.select().from(user)).toHaveLength(1);

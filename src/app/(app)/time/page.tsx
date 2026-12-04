@@ -1,21 +1,31 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { Suspense } from "react";
-import { TelaTime, TimeCarregando, type EstadoTime } from "@/components/time/tela-time";
+import { TelaTime, TimeCarregando } from "@/components/time/tela-time";
+import { getDb } from "@/db";
+import { listarTime } from "@/lib/domain/time";
+import { dataCurta } from "@/lib/formato";
+import { obterPessoaAtual } from "@/lib/sessao";
+import type { Membro } from "@/lib/types/time";
 
 export const metadata: Metadata = { title: "Time · Lida" };
 
-const ESTADOS: EstadoTime[] = ["padrao", "vazio", "carregando", "erro"];
-
-export default function TimePage({ searchParams }: PageProps<"/time">) {
+export default function TimePage() {
   return (
     <Suspense fallback={<TimeCarregando />}>
-      <Conteudo searchParams={searchParams} />
+      <Conteudo />
     </Suspense>
   );
 }
 
-async function Conteudo({ searchParams }: Pick<PageProps<"/time">, "searchParams">) {
-  const { estado, como } = await searchParams;
-  const valido = ESTADOS.find((e) => e === estado);
-  return <TelaTime estado={valido} comoProfissional={como === "profissional"} />;
+async function Conteudo() {
+  await connection();
+  const pessoa = await obterPessoaAtual();
+  if (!pessoa) throw new Error("Sessão ausente: o layout deveria ter redirecionado para /entrar.");
+  const time = await listarTime(await getDb(), new Date());
+  const membros: Membro[] = time.map(({ convidadoEm, ...m }) => ({
+    ...m,
+    ...(convidadoEm ? { convidadoEm: dataCurta(convidadoEm) } : {}),
+  }));
+  return <TelaTime membros={membros} pessoa={pessoa} />;
 }
