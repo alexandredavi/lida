@@ -9,7 +9,7 @@ import { MolduraAcesso } from "./moldura-acesso";
 const PAPEL = { gestor: "gestor", profissional: "profissional" } as const;
 
 // AC-12.1 / AC-12.3: convite válido, com o formulário da senha.
-export function TelaConvite({ convite }: { convite: ConviteAberto }) {
+export function TelaConvite({ convite, token }: { convite: ConviteAberto; token: string }) {
   return (
     <MolduraAcesso
       lateral={
@@ -24,14 +24,14 @@ export function TelaConvite({ convite }: { convite: ConviteAberto }) {
         </>
       }
     >
-      <FormAceitarConvite convite={convite} />
+      <FormAceitarConvite convite={convite} token={token} />
     </MolduraAcesso>
   );
 }
 
 const MOTIVO: Record<MotivoConviteInvalido, string> = {
   expirado: "O link passou dos 7 dias de validade.",
-  usado: "O link já foi usado para criar uma conta.",
+  usado: "O link já foi usado ou não é válido.",
 };
 
 // AC-12.2: expirado, já usado ou inexistente. Um link que não existe mostra a mesma tela do expirado.

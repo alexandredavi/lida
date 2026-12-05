@@ -8,9 +8,36 @@ import {
   criarGestorInicial,
   criarPessoaComSenha,
   normalizarEmail,
+  validarNovaSenha,
 } from "./acesso";
 
 const GESTOR = { nome: "Helena Duarte Moraes", email: "helena.moraes@estudiopaineira.com.br", senhaHash: "hash-de-teste" };
+
+describe("validarNovaSenha", () => {
+  it("recusa senha com 7 caracteres", () => {
+    expect(validarNovaSenha("1234567", "1234567")).toEqual({
+      ok: false,
+      campo: "senha",
+      erro: "A senha precisa ter pelo menos 8 caracteres.",
+    });
+  });
+
+  it("aceita senha com 8 caracteres e confirmação igual", () => {
+    expect(validarNovaSenha("12345678", "12345678")).toEqual({ ok: true });
+  });
+
+  it("recusa senhas diferentes", () => {
+    expect(validarNovaSenha("12345678", "12345679")).toEqual({
+      ok: false,
+      campo: "confirmacao",
+      erro: "As duas senhas não são iguais. Digite de novo.",
+    });
+  });
+
+  it("a senha curta vence a diferença", () => {
+    expect(validarNovaSenha("123", "456")).toMatchObject({ ok: false, campo: "senha" });
+  });
+});
 
 describe("normalizarEmail", () => {
   it("tira espaços das pontas e põe em minúsculas", () => {
