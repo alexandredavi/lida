@@ -15,6 +15,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Tudo, menos a entrada, as rotas de API (autenticação e reset do E2E), a vitrine do DS e os arquivos do Next.
-  matcher: ["/((?!entrar|api|design|_next|favicon\\.ico|.*\\.(?:svg|png|jpg|ico|webp|woff2?)$).*)"],
+  // Tudo, menos a entrada, o aceite de convite (#12, quem abre ainda não tem conta), as rotas de API
+  // (autenticação e reset do E2E), a vitrine do DS e os arquivos do Next.
+  matcher: ["/((?!entrar|convite/|api|design|_next|favicon\\.ico|.*\\.(?:svg|png|jpg|ico|webp|woff2?)$).*)"],
 };
