@@ -2,7 +2,7 @@
 issue: 12
 epic: 4
 slug: aceitar-convite
-status: spec
+status: dev
 ---
 
 # #12 — Aceitar convite e criar conta

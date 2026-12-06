@@ -32,6 +32,23 @@ export async function buscarPessoaAtiva(db: Db, id: string): Promise<Pessoa | nu
   return linha ? paraPessoa(linha) : null;
 }
 
+export const SENHA_MINIMA = 8;
+
+export type ResultadoNovaSenha =
+  | { ok: true }
+  | { ok: false; campo: "senha" | "confirmacao"; erro: string };
+
+// Mínimo de 8 caracteres e as duas senhas iguais. A senha curta vence a diferença.
+export function validarNovaSenha(senha: string, confirmacao: string): ResultadoNovaSenha {
+  if (senha.length < SENHA_MINIMA) {
+    return { ok: false, campo: "senha", erro: `A senha precisa ter pelo menos ${SENHA_MINIMA} caracteres.` };
+  }
+  if (senha !== confirmacao) {
+    return { ok: false, campo: "confirmacao", erro: "As duas senhas não são iguais. Digite de novo." };
+  }
+  return { ok: true };
+}
+
 export type ResultadoGestorInicial = { ok: true; pessoa: Pessoa } | { ok: false; erro: "ja-existe" };
 export type ResultadoPessoaComSenha = ResultadoGestorInicial;
 
