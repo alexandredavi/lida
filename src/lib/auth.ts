@@ -36,6 +36,12 @@ export function obterAuth(): Promise<Auth> {
   return global.__lidaAuth;
 }
 
+// Confere a senha contra o hash, com o mesmo algoritmo da entrada. Não consulta o banco (#13).
+export async function verificarSenha(senha: string, hash: string): Promise<boolean> {
+  const contexto = await (await obterAuth()).$context;
+  return contexto.password.verify({ hash, password: senha });
+}
+
 // Hash de senha com o mesmo algoritmo que a entrada confere (script de instalação e reset do E2E).
 export async function gerarHashDeSenha(senha: string): Promise<string> {
   const contexto = await (await obterAuth()).$context;

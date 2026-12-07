@@ -1,15 +1,17 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { account, convite, user } from "@/db/schema";
+import { account, convite, session, user } from "@/db/schema";
 import { criarDbDeTeste } from "@/db/testing";
 import { criarGestorInicial, criarPessoaComSenha } from "./acesso";
 import {
   aceitarConvite,
   buscarConvitePorToken,
   criarConvite,
+  desativarPessoa,
   gerarTokenConvite,
   hashTokenConvite,
   listarTime,
+  reativarPessoa,
   removerConvite,
 } from "./time";
 
@@ -142,15 +144,150 @@ describe("listarTime", () => {
     expect(time[1].convidadoEm?.getTime()).toBe(AGORA.getTime());
   });
 
-  it("não lista pessoa inativa", async () => {
+  it("inclui a pessoa inativa, com a data, na mesma ordem das ativas e antes dos convites", async () => {
     const { db, gestor } = await comGestor();
-    const outra = await criarPessoaComSenha(db, { nome: "Caio", email: "caio@x.com", papel: "profissional", senhaHash: "h" });
-    if (!outra.ok) throw new Error("pessoa não criada");
-    await db.update(user).set({ ativo: false }).where(eq(user.id, outra.pessoa.id));
+    const caio = await novaPessoa(db, "caio@x.com");
+    const dana = await novaPessoa(db, "dana@x.com");
+    await db.update(user).set({ createdAt: new Date(AGORA.getTime() - 3 * DIA) }).where(eq(user.id, gestor.id));
+    await db.update(user).set({ createdAt: new Date(AGORA.getTime() - 2 * DIA) }).where(eq(user.id, caio));
+    await db.update(user).set({ createdAt: new Date(AGORA.getTime() - 1 * DIA) }).where(eq(user.id, dana));
+    await desativarPessoa(db, { id: caio, porId: gestor.id, agora: AGORA });
+    await criarConvite(db, dadosConvite(gestor.id));
 
     const time = await listarTime(db, AGORA);
 
-    expect(time.map((m) => m.id)).toEqual([gestor.id]);
+    expect(time.map((m) => [m.email, m.situacao])).toEqual([
+      ["bruno.carvalho@estudiopaineira.com.br", "ativo"],
+      ["caio@x.com", "inativo"],
+      ["dana@x.com", "ativo"],
+      ["ana@empresa.com", "convite-pendente"],
+    ]);
+    expect(time[1].desativadoEm?.getTime()).toBe(AGORA.getTime());
+    expect(time[0].desativadoEm).toBeUndefined();
+  });
+});
+
+async function novaPessoa(db: Awaited<ReturnType<typeof criarDbDeTeste>>, email: string, papel: "gestor" | "profissional" = "profissional") {
+  const r = await criarPessoaComSenha(db, { nome: email, email, papel, senhaHash: "h" });
+  if (!r.ok) throw new Error("pessoa não criada");
+  return r.pessoa.id;
+}
+
+async function statusDe(db: Awaited<ReturnType<typeof criarDbDeTeste>>, id: string) {
+  const [linha] = await db.select({ ativo: user.ativo, desativadoEm: user.desativadoEm }).from(user).where(eq(user.id, id));
+  return linha;
+}
+
+describe("desativarPessoa", () => {
+  it("marca ativo=false com a data e apaga as sessões da pessoa", async () => {
+    const { db, gestor } = await comGestor();
+    const ana = await novaPessoa(db, "ana@x.com");
+    await db.insert(session).values({ id: "s1", token: "t1", userId: ana, expiresAt: new Date(AGORA.getTime() + DIA) });
+    await db.insert(session).values({ id: "s2", token: "t2", userId: gestor.id, expiresAt: new Date(AGORA.getTime() + DIA) });
+
+    const r = await desativarPessoa(db, { id: ana, porId: gestor.id, agora: AGORA });
+
+    expect(r).toEqual({ ok: true });
+    const linha = await statusDe(db, ana);
+    expect(linha.ativo).toBe(false);
+    expect(linha.desativadoEm?.getTime()).toBe(AGORA.getTime());
+    const sessoes = await db.select({ id: session.id }).from(session);
+    expect(sessoes.map((s) => s.id)).toEqual(["s2"]);
+  });
+
+  it("recusa quem não é gestor ativo", async () => {
+    const { db } = await comGestor();
+    const ana = await novaPessoa(db, "ana@x.com");
+    const caio = await novaPessoa(db, "caio@x.com");
+
+    const r = await desativarPessoa(db, { id: caio, porId: ana, agora: AGORA });
+
+    expect(r).toEqual({ ok: false, erro: "sem-permissao" });
+    expect((await statusDe(db, caio)).ativo).toBe(true);
+  });
+
+  it("recusa gestor que já foi desativado", async () => {
+    const { db, gestor } = await comGestor();
+    const outro = await novaPessoa(db, "outro@x.com", "gestor");
+    const ana = await novaPessoa(db, "ana@x.com");
+    await desativarPessoa(db, { id: outro, porId: gestor.id, agora: AGORA });
+
+    const r = await desativarPessoa(db, { id: ana, porId: outro, agora: AGORA });
+
+    expect(r).toEqual({ ok: false, erro: "sem-permissao" });
+  });
+
+  it("recusa o próprio id e nada muda: sobra sempre um gestor ativo", async () => {
+    const { db, gestor } = await comGestor();
+
+    const r = await desativarPessoa(db, { id: gestor.id, porId: gestor.id, agora: AGORA });
+
+    expect(r).toEqual({ ok: false, erro: "proprio" });
+    const linha = await statusDe(db, gestor.id);
+    expect(linha).toEqual({ ativo: true, desativadoEm: null });
+  });
+
+  it("recusa id inexistente", async () => {
+    const { db, gestor } = await comGestor();
+
+    const r = await desativarPessoa(db, { id: "nao-existe", porId: gestor.id, agora: AGORA });
+
+    expect(r).toEqual({ ok: false, erro: "nao-encontrada" });
+  });
+
+  it("recusa pessoa que já está inativa e não muda a data", async () => {
+    const { db, gestor } = await comGestor();
+    const ana = await novaPessoa(db, "ana@x.com");
+    await desativarPessoa(db, { id: ana, porId: gestor.id, agora: AGORA });
+
+    const r = await desativarPessoa(db, { id: ana, porId: gestor.id, agora: new Date(AGORA.getTime() + DIA) });
+
+    expect(r).toEqual({ ok: false, erro: "ja-inativa" });
+    expect((await statusDe(db, ana)).desativadoEm?.getTime()).toBe(AGORA.getTime());
+  });
+});
+
+describe("reativarPessoa", () => {
+  it("volta ativo=true, zera a data e mantém a senha", async () => {
+    const { db, gestor } = await comGestor();
+    const ana = await novaPessoa(db, "ana@x.com");
+    await desativarPessoa(db, { id: ana, porId: gestor.id, agora: AGORA });
+
+    const r = await reativarPessoa(db, { id: ana, porId: gestor.id });
+
+    expect(r).toEqual({ ok: true });
+    expect(await statusDe(db, ana)).toEqual({ ativo: true, desativadoEm: null });
+    const [conta] = await db.select({ senha: account.password }).from(account).where(eq(account.userId, ana));
+    expect(conta.senha).toBe("h");
+  });
+
+  it("recusa quem não é gestor ativo", async () => {
+    const { db, gestor } = await comGestor();
+    const ana = await novaPessoa(db, "ana@x.com");
+    const caio = await novaPessoa(db, "caio@x.com");
+    await desativarPessoa(db, { id: caio, porId: gestor.id, agora: AGORA });
+
+    const r = await reativarPessoa(db, { id: caio, porId: ana });
+
+    expect(r).toEqual({ ok: false, erro: "sem-permissao" });
+    expect((await statusDe(db, caio)).ativo).toBe(false);
+  });
+
+  it("recusa id inexistente", async () => {
+    const { db, gestor } = await comGestor();
+
+    const r = await reativarPessoa(db, { id: "nao-existe", porId: gestor.id });
+
+    expect(r).toEqual({ ok: false, erro: "nao-encontrada" });
+  });
+
+  it("recusa pessoa que já está ativa", async () => {
+    const { db, gestor } = await comGestor();
+    const ana = await novaPessoa(db, "ana@x.com");
+
+    const r = await reativarPessoa(db, { id: ana, porId: gestor.id });
+
+    expect(r).toEqual({ ok: false, erro: "ja-ativa" });
   });
 });
 

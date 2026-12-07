@@ -1,0 +1,1 @@
+ALTER TABLE "user" ADD COLUMN "desativado_em" timestamp with time zone;

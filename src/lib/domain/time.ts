@@ -17,13 +17,21 @@ export type MembroDoTime = {
   papel: Papel;
   situacao: SituacaoMembro;
   convidadoEm?: Date;
+  desativadoEm?: Date;
 };
 
+// Ativas e inativas na mesma ordem (mais antigas primeiro), seguidas dos convites não expirados.
 export async function listarTime(db: Db, agora: Date): Promise<MembroDoTime[]> {
   const pessoas = await db
-    .select({ id: user.id, nome: user.name, email: user.email, papel: user.papel })
+    .select({
+      id: user.id,
+      nome: user.name,
+      email: user.email,
+      papel: user.papel,
+      ativo: user.ativo,
+      desativadoEm: user.desativadoEm,
+    })
     .from(user)
-    .where(eq(user.ativo, true))
     .orderBy(asc(user.createdAt), asc(user.id));
   const convites = await db
     .select({ id: convite.id, nome: convite.nome, email: convite.email, papel: convite.papel, convidadoEm: convite.createdAt })
@@ -32,9 +40,77 @@ export async function listarTime(db: Db, agora: Date): Promise<MembroDoTime[]> {
     .orderBy(asc(convite.createdAt), asc(convite.id));
 
   return [
-    ...pessoas.map((p): MembroDoTime => ({ ...p, papel: p.papel as Papel, situacao: "ativo" })),
+    ...pessoas.map(
+      ({ ativo, desativadoEm, ...p }): MembroDoTime => ({
+        ...p,
+        papel: p.papel as Papel,
+        situacao: ativo ? "ativo" : "inativo",
+        ...(!ativo && desativadoEm ? { desativadoEm } : {}),
+      }),
+    ),
     ...convites.map((c): MembroDoTime => ({ ...c, papel: c.papel as Papel, situacao: "convite-pendente" })),
   ];
+}
+
+export type ResultadoDesativar = { ok: true } | { ok: false; erro: "sem-permissao" | "proprio" | "nao-encontrada" | "ja-inativa" };
+export type ResultadoReativar = { ok: true } | { ok: false; erro: "sem-permissao" | "nao-encontrada" | "ja-ativa" };
+
+async function gestorAtivo(db: Db, id: string): Promise<boolean> {
+  const [gestor] = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(and(eq(user.id, id), eq(user.papel, "gestor"), eq(user.ativo, true)))
+    .limit(1);
+  return Boolean(gestor);
+}
+
+// Um único comando SQL (sem transação, Neon HTTP): desativa e apaga as sessões da pessoa. Só grava se quem
+// pede é gestor ativo e diferente do alvo; assim sempre sobra um gestor ativo.
+export async function desativarPessoa(
+  db: Db,
+  dados: { id: string; porId: string; agora: Date },
+): Promise<ResultadoDesativar> {
+  const agora = dados.agora.toISOString();
+  const resultado = await db.execute(sql`
+    with desativada as (
+      update "user" set ativo = false, desativado_em = ${agora}::timestamptz
+      where id = ${dados.id}::text and ativo = true and id <> ${dados.porId}::text
+        and exists (
+          select 1 from "user" g where g.id = ${dados.porId}::text and g.papel = 'gestor' and g.ativo = true
+        )
+      returning id
+    ),
+    sessoes as (
+      delete from session where user_id in (select id from desativada)
+    )
+    select id from desativada
+  `);
+  if (linhas<{ id: string }>(resultado).length > 0) return { ok: true };
+
+  // Nada gravado: uma leitura diz o motivo.
+  if (!(await gestorAtivo(db, dados.porId))) return { ok: false, erro: "sem-permissao" };
+  if (dados.id === dados.porId) return { ok: false, erro: "proprio" };
+  const [alvo] = await db.select({ ativo: user.ativo }).from(user).where(eq(user.id, dados.id)).limit(1);
+  if (!alvo) return { ok: false, erro: "nao-encontrada" };
+  return { ok: false, erro: "ja-inativa" };
+}
+
+// Um único UPDATE: só grava se quem pede é gestor ativo. A senha e a conta não mudam.
+export async function reativarPessoa(db: Db, dados: { id: string; porId: string }): Promise<ResultadoReativar> {
+  const resultado = await db.execute(sql`
+    update "user" set ativo = true, desativado_em = null
+    where id = ${dados.id}::text and ativo = false
+      and exists (
+        select 1 from "user" g where g.id = ${dados.porId}::text and g.papel = 'gestor' and g.ativo = true
+      )
+    returning id
+  `);
+  if (linhas<{ id: string }>(resultado).length > 0) return { ok: true };
+
+  if (!(await gestorAtivo(db, dados.porId))) return { ok: false, erro: "sem-permissao" };
+  const [alvo] = await db.select({ ativo: user.ativo }).from(user).where(eq(user.id, dados.id)).limit(1);
+  if (!alvo) return { ok: false, erro: "nao-encontrada" };
+  return { ok: false, erro: "ja-ativa" };
 }
 
 export type DadosConvite = {

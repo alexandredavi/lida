@@ -3,11 +3,11 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
-import { obterAuth } from "@/lib/auth";
-import { buscarPessoaAtivaPorEmail, normalizarEmail } from "@/lib/domain/acesso";
+import { obterAuth, verificarSenha } from "@/lib/auth";
+import { buscarContaParaEntrar, normalizarEmail } from "@/lib/domain/acesso";
 import type { ResultadoAcao } from "@/lib/types/acesso";
 
-export type MotivoEntrar = "credenciais-invalidas" | "servico" | "limite";
+export type MotivoEntrar = "credenciais-invalidas" | "servico" | "limite" | "desativado";
 export type ResultadoEntrar = ResultadoAcao<MotivoEntrar>;
 
 const FALHAS: Record<MotivoEntrar, ResultadoEntrar> = {
@@ -22,6 +22,11 @@ const FALHAS: Record<MotivoEntrar, ResultadoEntrar> = {
     erro: "O Lida não respondeu. Seus dados estão seguros; tente de novo em alguns segundos.",
   },
   limite: { ok: false, motivo: "limite", erro: "Muitas tentativas. Espere um minuto e tente de novo." },
+  desativado: {
+    ok: false,
+    motivo: "desativado",
+    erro: "Acesso desativado. Fale com um gestor do seu time para voltar a entrar.",
+  },
 };
 
 export async function entrar(_anterior: ResultadoEntrar | null, formData: FormData): Promise<ResultadoEntrar> {
@@ -30,9 +35,13 @@ export async function entrar(_anterior: ResultadoEntrar | null, formData: FormDa
   if (!email || !senha) return FALHAS["credenciais-invalidas"];
 
   try {
-    // Conta inativa ou inexistente recebe a mesma mensagem: a tela não revela quem tem conta.
-    const pessoa = await buscarPessoaAtivaPorEmail(await getDb(), email);
-    if (!pessoa) return FALHAS["credenciais-invalidas"];
+    // Conta inexistente recebe a mesma mensagem de senha errada. Conta inativa só vê "desativado" depois
+    // de a senha conferir: a tela não revela quem tem conta a quem não sabe a senha.
+    const conta = await buscarContaParaEntrar(await getDb(), email);
+    if (!conta) return FALHAS["credenciais-invalidas"];
+    if (!conta.ativo) {
+      return (await verificarSenha(senha, conta.senhaHash)) ? FALHAS.desativado : FALHAS["credenciais-invalidas"];
+    }
 
     const auth = await obterAuth();
     await auth.api.signInEmail({ body: { email, password: senha }, headers: await headers() });

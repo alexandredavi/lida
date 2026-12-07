@@ -1,7 +1,7 @@
 // Regras de acesso (#10). Recebem o banco por parâmetro; quem chama getDb() é a action ou o servidor.
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "@/db";
-import { user } from "@/db/schema";
+import { account, user } from "@/db/schema";
 import type { Papel, Pessoa } from "@/lib/types/acesso";
 
 export function normalizarEmail(email: string): string {
@@ -30,6 +30,22 @@ export async function buscarPessoaAtiva(db: Db, id: string): Promise<Pessoa | nu
     .where(and(eq(user.id, id), eq(user.ativo, true)))
     .limit(1);
   return linha ? paraPessoa(linha) : null;
+}
+
+// Conta de senha com esse e-mail, ativa ou não. Serve só à action `entrar`, que confere a senha de quem
+// está inativo antes de dizer "Acesso desativado" (#13).
+export async function buscarContaParaEntrar(
+  db: Db,
+  email: string,
+): Promise<{ ativo: boolean; senhaHash: string } | null> {
+  const [linha] = await db
+    .select({ ativo: user.ativo, senhaHash: account.password })
+    .from(user)
+    .innerJoin(account, and(eq(account.userId, user.id), eq(account.providerId, "credential")))
+    .where(eq(user.email, normalizarEmail(email)))
+    .limit(1);
+  if (!linha || !linha.senhaHash) return null;
+  return { ativo: linha.ativo, senhaHash: linha.senhaHash };
 }
 
 export const SENHA_MINIMA = 8;

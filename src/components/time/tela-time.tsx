@@ -1,7 +1,8 @@
 "use client";
 
 import { MoreHorizontalIcon } from "lucide-react";
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { desativarPessoa, reativarPessoa } from "@/app/(app)/time/actions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,84 +18,64 @@ import {
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { dataCurta } from "@/lib/formato";
 import type { Papel, Pessoa } from "@/lib/types/acesso";
 import type { Membro } from "@/lib/types/time";
 import { FormConvite } from "./form-convite";
 
 const PAPEL: Record<Papel, string> = { gestor: "Gestor", profissional: "Profissional" };
 
-// Protótipo da #13: com `simulacao`, desativar e reativar acontecem em memória, sem tocar no banco.
-// `falhar` simula o banco sem responder. O /fsf:dev troca pelas server actions e apaga a simulação.
-export type SimulacaoTime = { falhar: boolean };
-
 type Aviso = { tipo: "ok" | "erro"; texto: string };
 
-// Esconder o formulário do profissional é só visual: quem barra de verdade é a action (AC-11.3).
-export function TelaTime({
-  membros,
-  pessoa,
-  simulacao,
-}: {
-  membros: Membro[];
-  pessoa: Pessoa;
-  simulacao?: SimulacaoTime;
-}) {
+// Esconder o formulário e o menu do profissional é só visual: quem barra de verdade é a action (AC-11.3, AC-13.3).
+export function TelaTime({ membros, pessoa }: { membros: Membro[]; pessoa: Pessoa }) {
   const ehGestor = pessoa.papel === "gestor";
-  const [listaSimulada, setListaSimulada] = useState(membros);
   const [alvo, setAlvo] = useState<Membro | null>(null);
-  const [falhouAoDesativar, setFalhouAoDesativar] = useState(false);
+  const [erroAoDesativar, setErroAoDesativar] = useState<string | null>(null);
   const [aviso, setAviso] = useState<Aviso | null>(null);
-  const lista = simulacao ? listaSimulada : membros;
+  const [pendente, iniciar] = useTransition();
+  const lista = membros;
   const soVoce = lista.length === 1;
-
-  function mudarSituacao(membro: Membro, situacao: "ativo" | "inativo") {
-    setListaSimulada((atual) =>
-      atual.map((m) =>
-        m.id === membro.id
-          ? { ...m, situacao, desativadoEm: situacao === "inativo" ? dataCurta(new Date()) : undefined }
-          : m,
-      ),
-    );
-  }
 
   function confirmarDesativar() {
     if (!alvo) return;
-    if (simulacao?.falhar) {
-      setFalhouAoDesativar(true);
-      return;
-    }
-    mudarSituacao(alvo, "inativo");
-    setAviso({
-      tipo: "ok",
-      texto: `O acesso de ${alvo.nome} foi desativado. As horas já apontadas continuam no histórico.`,
+    const membro = alvo;
+    iniciar(async () => {
+      const r = await desativarPessoa(membro.id);
+      if (!r.ok) {
+        setErroAoDesativar(r.erro);
+        return;
+      }
+      setAviso({
+        tipo: "ok",
+        texto: `O acesso de ${membro.nome} foi desativado. As horas já apontadas continuam no histórico.`,
+      });
+      setAlvo(null);
     });
-    setAlvo(null);
   }
 
   function reativar(membro: Membro) {
-    if (simulacao?.falhar) {
-      setAviso({
-        tipo: "erro",
-        texto: `Não foi possível reativar ${membro.nome} agora. O Lida não respondeu; tente de novo em alguns segundos.`,
-      });
-      return;
-    }
-    mudarSituacao(membro, "ativo");
-    setAviso({ tipo: "ok", texto: `O acesso de ${membro.nome} foi reativado. Já dá para entrar com a mesma senha.` });
+    setAviso(null);
+    iniciar(async () => {
+      const r = await reativarPessoa(membro.id);
+      setAviso(
+        r.ok
+          ? { tipo: "ok", texto: `O acesso de ${membro.nome} foi reativado. Já dá para entrar com a mesma senha.` }
+          : { tipo: "erro", texto: r.erro },
+      );
+    });
   }
 
-  const acoes =
-    simulacao && ehGestor
-      ? {
-          pedirDesativar: (m: Membro) => {
-            setFalhouAoDesativar(false);
-            setAviso(null);
-            setAlvo(m);
-          },
-          reativar,
-        }
-      : undefined;
+  const acoes = ehGestor
+    ? {
+        pedirDesativar: (m: Membro) => {
+          setErroAoDesativar(null);
+          setAviso(null);
+          setAlvo(m);
+        },
+        reativar,
+        ocupado: pendente,
+      }
+    : undefined;
 
   return (
     <div className="flex flex-col gap-8">
@@ -109,7 +90,7 @@ export function TelaTime({
           <h2 id="pessoas-do-time" className="font-heading text-xl font-medium">
             Pessoas
           </h2>
-          {simulacao && <AvisoDaAcao aviso={aviso} />}
+          {acoes && <AvisoDaAcao aviso={aviso} />}
           <ListaTime membros={lista} idAtual={pessoa.id} acoes={acoes} />
           {soVoce && ehGestor && (
             <p className="text-sm text-muted-foreground">
@@ -125,7 +106,8 @@ export function TelaTime({
       {acoes && (
         <ConfirmarDesativar
           membro={alvo}
-          falhou={falhouAoDesativar}
+          erro={erroAoDesativar}
+          ocupado={pendente}
           onConfirmar={confirmarDesativar}
           onFechar={() => setAlvo(null)}
         />
@@ -176,7 +158,7 @@ function Cabecalho({ membros }: { membros: Membro[] }) {
   );
 }
 
-type AcoesDaLinha = { pedirDesativar: (m: Membro) => void; reativar: (m: Membro) => void };
+type AcoesDaLinha = { pedirDesativar: (m: Membro) => void; reativar: (m: Membro) => void; ocupado: boolean };
 
 function ListaTime({ membros, idAtual, acoes }: { membros: Membro[]; idAtual: string; acoes?: AcoesDaLinha }) {
   return (
@@ -247,7 +229,7 @@ function Email({ email }: { email: string }) {
 function MenuDaPessoa({ membro, acoes }: { membro: Membro; acoes: AcoesDaLinha }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`Ações de ${membro.nome}`} />}>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`Ações de ${membro.nome}`} disabled={acoes.ocupado} />}>
         <MoreHorizontalIcon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto">
@@ -265,12 +247,14 @@ function MenuDaPessoa({ membro, acoes }: { membro: Membro; acoes: AcoesDaLinha }
 
 function ConfirmarDesativar({
   membro,
-  falhou,
+  erro,
+  ocupado,
   onConfirmar,
   onFechar,
 }: {
   membro: Membro | null;
-  falhou: boolean;
+  erro: string | null;
+  ocupado: boolean;
   onConfirmar: () => void;
   onFechar: () => void;
 }) {
@@ -284,16 +268,16 @@ function ConfirmarDesativar({
             apontadas continuam no histórico e nos fechamentos. Dá para reativar depois.
           </DialogDescription>
         </DialogHeader>
-        {falhou && (
+        {erro && (
           <Alert variant="destructive">
             <AlertTitle>Não foi possível desativar agora</AlertTitle>
-            <AlertDescription>O Lida não respondeu. O acesso continua ativo; tente de novo.</AlertDescription>
+            <AlertDescription>{erro}</AlertDescription>
           </Alert>
         )}
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>Cancelar</DialogClose>
-          <Button variant="destructive" onClick={onConfirmar}>
-            {falhou ? "Tentar de novo" : "Desativar acesso"}
+          <DialogClose render={<Button variant="outline" disabled={ocupado} />}>Cancelar</DialogClose>
+          <Button variant="destructive" onClick={onConfirmar} disabled={ocupado}>
+            {erro ? "Tentar de novo" : "Desativar acesso"}
           </Button>
         </DialogFooter>
       </DialogContent>

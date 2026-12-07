@@ -3,7 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
 import { normalizarEmail } from "@/lib/domain/acesso";
-import { criarConvite, gerarTokenConvite, removerConvite } from "@/lib/domain/time";
+import {
+  criarConvite,
+  desativarPessoa as desativarPessoaNoDominio,
+  gerarTokenConvite,
+  reativarPessoa as reativarPessoaNoDominio,
+  removerConvite,
+} from "@/lib/domain/time";
 import { enviarConviteEmail } from "@/lib/email";
 import { obterPessoaAtual } from "@/lib/sessao";
 import type { Papel, ResultadoAcao } from "@/lib/types/acesso";
@@ -72,4 +78,58 @@ export async function convidarPessoa(
 
   revalidatePath("/time");
   return { ok: true, email: criado.convite.email };
+}
+
+export type MotivoDesativar = "sem-permissao" | "proprio" | "nao-encontrada" | "ja-inativa" | "servico";
+export type ResultadoDesativarPessoa = ResultadoAcao<MotivoDesativar>;
+export type MotivoReativar = "sem-permissao" | "nao-encontrada" | "ja-ativa" | "servico";
+export type ResultadoReativarPessoa = ResultadoAcao<MotivoReativar>;
+
+const ERROS_DESATIVAR: Record<MotivoDesativar, string> = {
+  "sem-permissao": "Só gestores podem desativar pessoas.",
+  proprio: "Você não pode desativar o seu próprio acesso.",
+  "nao-encontrada": "Essa pessoa não está mais no time. Atualize a página.",
+  "ja-inativa": "Essa pessoa já está inativa. Atualize a página.",
+  servico: "Não foi possível desativar agora. Nada foi alterado; tente de novo.",
+};
+
+const ERROS_REATIVAR: Record<MotivoReativar, string> = {
+  "sem-permissao": "Só gestores podem reativar pessoas.",
+  "nao-encontrada": "Essa pessoa não está mais no time. Atualize a página.",
+  "ja-ativa": "Essa pessoa já está ativa. Atualize a página.",
+  servico: "Não foi possível reativar agora. Nada foi alterado; tente de novo.",
+};
+
+export async function desativarPessoa(id: string): Promise<ResultadoDesativarPessoa> {
+  const pessoa = await obterPessoaAtual();
+  if (!pessoa || pessoa.papel !== "gestor") {
+    return { ok: false, motivo: "sem-permissao", erro: ERROS_DESATIVAR["sem-permissao"] };
+  }
+  let resultado;
+  try {
+    resultado = await desativarPessoaNoDominio(await getDb(), { id, porId: pessoa.id, agora: new Date() });
+  } catch (erro) {
+    console.error("Falha ao desativar a pessoa", erro);
+    return { ok: false, motivo: "servico", erro: ERROS_DESATIVAR.servico };
+  }
+  if (!resultado.ok) return { ok: false, motivo: resultado.erro, erro: ERROS_DESATIVAR[resultado.erro] };
+  revalidatePath("/time");
+  return { ok: true };
+}
+
+export async function reativarPessoa(id: string): Promise<ResultadoReativarPessoa> {
+  const pessoa = await obterPessoaAtual();
+  if (!pessoa || pessoa.papel !== "gestor") {
+    return { ok: false, motivo: "sem-permissao", erro: ERROS_REATIVAR["sem-permissao"] };
+  }
+  let resultado;
+  try {
+    resultado = await reativarPessoaNoDominio(await getDb(), { id, porId: pessoa.id });
+  } catch (erro) {
+    console.error("Falha ao reativar a pessoa", erro);
+    return { ok: false, motivo: "servico", erro: ERROS_REATIVAR.servico };
+  }
+  if (!resultado.ok) return { ok: false, motivo: resultado.erro, erro: ERROS_REATIVAR[resultado.erro] };
+  revalidatePath("/time");
+  return { ok: true };
 }
