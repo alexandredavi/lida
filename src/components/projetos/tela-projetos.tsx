@@ -1,43 +1,66 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useActionState, useState } from "react";
+import { cadastrarProjeto, type ResultadoCadastrarProjeto } from "@/app/(app)/projetos/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { chaveNomeProjeto, normalizarNomeProjeto } from "@/lib/domain/projetos";
+import { dataCompleta } from "@/lib/formato";
 import type { Cliente } from "@/lib/types/cliente";
 import type { Projeto } from "@/lib/types/projeto";
-import { contarProjetos, hoje, limparNome, linkDaSimulacao, ordenarPorNome, TabelaCarregando } from "./comum";
+import { contarProjetos, linkDaSimulacao, ordenarPorNome, TabelaCarregando } from "./comum";
 
-// Protótipo da #15: o cadastro é em memória. O /fsf:dev troca por uma server action.
+type Acao = (anterior: ResultadoCadastrarProjeto | null, formData: FormData) => Promise<ResultadoCadastrarProjeto>;
+
+// `clientes` e `projetos` já chegam em ordem alfabética (do banco). `simulado` (só com ?estado= fora da
+// produção): o cadastro é em memória e não toca o banco.
 export function TelaProjetos({
   clientes,
-  projetosIniciais,
-  simulacao,
+  projetos: projetosDaPagina,
+  podeCadastrar,
+  simulado = false,
 }: {
   clientes: Cliente[];
-  projetosIniciais: Projeto[];
-  simulacao: boolean;
+  projetos: Projeto[];
+  podeCadastrar: boolean;
+  simulado?: boolean;
 }) {
-  const [projetos, setProjetos] = useState(projetosIniciais);
-  // cliente null: projeto interno (sem cliente).
-  const [cadastrado, setCadastrado] = useState<{ projeto: string; cliente: string | null } | null>(null);
+  const [simulados, setSimulados] = useState(projetosDaPagina);
+  const projetos = simulado ? simulados : projetosDaPagina;
 
   const vazio = projetos.length === 0;
   const semClientes = clientes.length === 0;
-  const clientesEmOrdem = ordenarPorNome(clientes);
+  const clientesEmOrdem = clientes;
   const comProjetos = clientesEmOrdem.filter((c) => projetos.some((p) => p.clienteId === c.id));
   const semProjetos = clientesEmOrdem.filter((c) => !projetos.some((p) => p.clienteId === c.id));
-  const internos = ordenarPorNome(projetos.filter((p) => p.clienteId === null));
+  const internos = projetos.filter((p) => p.clienteId === null);
 
-  function cadastrar(cliente: Cliente | null, nome: string) {
-    const novo: Projeto = { id: `p-${Date.now()}`, clienteId: cliente?.id ?? null, nome, cadastradoEm: hoje() };
-    setProjetos((atual) => [...atual, novo]);
-    setCadastrado({ projeto: nome, cliente: cliente?.nome ?? null });
-  }
+  const simularCadastro: Acao = async (_anterior, formData) => {
+    const nome = normalizarNomeProjeto(String(formData.get("nome") ?? ""));
+    if (!nome) return { ok: false, motivo: "validacao", erro: "Informe o nome do projeto." };
+    const clienteId = String(formData.get("clienteId") ?? "") || null;
+    const dono = clientes.find((c) => c.id === clienteId) ?? null;
+    const repetido = simulados.find(
+      (p) => p.clienteId === (dono?.id ?? null) && chaveNomeProjeto(p.nome) === chaveNomeProjeto(nome),
+    );
+    if (repetido) {
+      return {
+        ok: false,
+        motivo: "nome-repetido",
+        erro: dono
+          ? `Já existe um projeto chamado ${repetido.nome} em ${dono.nome}. Use outro nome.`
+          : `Já existe um projeto interno chamado ${repetido.nome}. Use outro nome.`,
+      };
+    }
+    const novo: Projeto = { id: `p-${Date.now()}`, clienteId: dono?.id ?? null, nome, cadastradoEm: dataCompleta(new Date()) };
+    setSimulados((atual) => ordenarPorNome([...atual, novo]));
+    return { ok: true, nome, clienteNome: dono?.nome ?? null };
+  };
 
   return (
     <div className="flex max-w-3xl flex-col gap-8">
@@ -56,33 +79,36 @@ export function TelaProjetos({
         <div className="flex flex-col gap-1">
           <h2 className="font-heading text-xl font-medium">Ainda não há projetos</h2>
           <p className="text-sm text-muted-foreground">
-            O projeto é onde o time aponta as horas. Escolha o cliente, ou deixe sem cliente para um projeto interno, e
-            dê um nome ao primeiro projeto.
+            O projeto é onde o time aponta as horas.{" "}
+            {podeCadastrar
+              ? "Escolha o cliente, ou deixe sem cliente para um projeto interno, e dê um nome ao primeiro projeto."
+              : "Peça a um gestor para cadastrar o primeiro."}
           </p>
         </div>
       )}
 
-      <div className="flex flex-col gap-3">
-        <FormProjeto clientes={clientesEmOrdem} primeiro={vazio} onCadastrar={cadastrar} />
-        <p role="status" className="text-sm empty:hidden">
-          {cadastrado &&
-            (cadastrado.cliente
-              ? `Projeto ${cadastrado.projeto} cadastrado em ${cadastrado.cliente}.`
-              : `Projeto ${cadastrado.projeto} cadastrado como projeto interno.`)}
-        </p>
-        {semClientes && (
-          <p className="text-sm text-muted-foreground">
-            Ainda não há clientes no Lida, então só dá para cadastrar projeto interno.{" "}
-            <Link
-              href={simulacao ? "/clientes?estado=vazio" : "/clientes"}
-              className="text-foreground underline underline-offset-4"
-            >
-              Cadastrar um cliente
-            </Link>
-            .
-          </p>
-        )}
-      </div>
+      {/* O formulário fica no mesmo lugar da árvore ao passar de vazio para lista: a frase de sucesso sobrevive. */}
+      {podeCadastrar && (
+        <div className="flex flex-col gap-3">
+          <FormProjeto
+            clientes={clientesEmOrdem}
+            primeiro={vazio}
+            acao={simulado ? simularCadastro : cadastrarProjeto}
+          />
+          {semClientes && (
+            <p className="text-sm text-muted-foreground">
+              Ainda não há clientes no Lida, então só dá para cadastrar projeto interno.{" "}
+              <Link
+                href={simulado ? "/clientes?estado=vazio" : "/clientes"}
+                className="text-foreground underline underline-offset-4"
+              >
+                Cadastrar um cliente
+              </Link>
+              .
+            </p>
+          )}
+        </div>
+      )}
 
       {!vazio && (
         <section aria-labelledby="projetos-por-cliente" className="flex flex-col gap-6">
@@ -98,7 +124,7 @@ export function TelaProjetos({
               </TableRow>
             </TableHeader>
             {comProjetos.map((cliente) => {
-              const doCliente = ordenarPorNome(projetos.filter((p) => p.clienteId === cliente.id));
+              const doCliente = projetos.filter((p) => p.clienteId === cliente.id);
               return (
                 <TableBody key={cliente.id} aria-label={`Projetos de ${cliente.nome}`}>
                   <TableRow className="hover:bg-transparent">
@@ -106,7 +132,7 @@ export function TelaProjetos({
                       <div className="flex items-baseline justify-between gap-4">
                         <h3 className="font-heading text-xl font-medium">
                           <Link
-                            href={linkDaSimulacao(`/clientes/${encodeURIComponent(cliente.id)}`, simulacao)}
+                            href={linkDaSimulacao(`/clientes/${encodeURIComponent(cliente.id)}`, simulado)}
                             className="underline-offset-4 hover:underline"
                           >
                             {cliente.nome}
@@ -159,7 +185,7 @@ export function TelaProjetos({
                 <span key={cliente.id}>
                   {i > 0 && ", "}
                   <Link
-                    href={linkDaSimulacao(`/clientes/${encodeURIComponent(cliente.id)}`, simulacao)}
+                    href={linkDaSimulacao(`/clientes/${encodeURIComponent(cliente.id)}`, simulado)}
                     className="text-foreground underline underline-offset-4"
                   >
                     {cliente.nome}
@@ -201,50 +227,55 @@ function ResumoDaContagem({ total, internos, clientes }: { total: number; intern
   );
 }
 
-type Erros = { nome?: string };
-
 // Valor da opção "Sem cliente": o Select começa sem escolha, que também vale como projeto interno.
 const INTERNO = "interno";
 
-function FormProjeto({
-  clientes,
-  primeiro,
-  onCadastrar,
-}: {
-  clientes: Cliente[];
-  primeiro: boolean;
-  onCadastrar: (cliente: Cliente | null, nome: string) => void;
-}) {
+function FormProjeto({ clientes, primeiro, acao }: { clientes: Cliente[]; primeiro: boolean; acao: Acao }) {
+  const [resultado, executar, enviando] = useActionState(acao, null);
   const [clienteId, setClienteId] = useState<string | null>(null);
   const [nome, setNome] = useState("");
-  const [erros, setErros] = useState<Erros>({});
+  const [editadoDepoisDoErro, setEditadoDepoisDoErro] = useState(false);
+  const [resultadoVisto, setResultadoVisto] = useState<typeof resultado>(null);
   const itens = [
     { value: INTERNO, label: "Sem cliente (projeto interno)" },
     ...clientes.map((c) => ({ value: c.id, label: c.nome })),
   ];
 
-  function enviar(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    const limpo = limparNome(nome);
-    const cliente = clientes.find((c) => c.id === clienteId);
-    setErros({ nome: limpo ? undefined : "Informe o nome do projeto." });
-    if (!limpo) return;
-    // AC-15.2: sem cliente escolhido, o projeto é interno.
-    onCadastrar(cliente ?? null, limpo);
-    // O cliente continua escolhido: é comum cadastrar mais de um projeto do mesmo cliente em seguida.
-    setNome("");
+  // Quando a action responde: no sucesso limpa o nome, mas o cliente continua escolhido (é comum cadastrar mais
+  // de um projeto do mesmo cliente em seguida); no erro volta a mostrar a mensagem.
+  if (resultado !== resultadoVisto) {
+    setResultadoVisto(resultado);
+    setEditadoDepoisDoErro(false);
+    if (resultado?.ok) setNome("");
   }
 
+  const erro = resultado && !resultado.ok && !editadoDepoisDoErro ? resultado : null;
+  const erroNoNome = erro?.motivo === "validacao" || erro?.motivo === "nome-repetido";
+  const erroNoCliente = erro?.motivo === "cliente-inexistente";
+  const clienteDoErro = erroNoCliente ? "projeto-cliente-erro" : undefined;
+  const nomeDoErro = erroNoNome ? "projeto-nome-erro" : undefined;
+
   return (
-    <form onSubmit={enviar} noValidate className="flex flex-col gap-4" aria-label="Cadastrar projeto">
+    <form action={executar} className="flex flex-col gap-4" aria-label="Cadastrar projeto">
+      {/* AC-15.2: sem cliente escolhido, o campo vai vazio e o projeto é interno. */}
+      <input type="hidden" name="clienteId" value={clienteId ?? ""} />
       <div className="flex flex-col gap-2">
         <Label htmlFor="projeto-cliente">Cliente</Label>
         <Select
           items={itens}
           value={clienteId}
-          onValueChange={(valor) => setClienteId(valor === INTERNO ? null : valor)}
+          onValueChange={(valor) => {
+            setClienteId(valor === INTERNO ? null : valor);
+            setEditadoDepoisDoErro(true);
+          }}
+          disabled={enviando}
         >
-          <SelectTrigger id="projeto-cliente" className="w-full sm:max-w-sm">
+          <SelectTrigger
+            id="projeto-cliente"
+            className="w-full sm:max-w-sm"
+            aria-invalid={erroNoCliente ? true : undefined}
+            aria-describedby={clienteDoErro}
+          >
             <SelectValue placeholder="Sem cliente (projeto interno)" />
           </SelectTrigger>
           <SelectContent>
@@ -255,6 +286,11 @@ function FormProjeto({
             ))}
           </SelectContent>
         </Select>
+        {erroNoCliente && (
+          <p id={clienteDoErro} role="alert" className="text-sm text-destructive">
+            {erro.erro}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-col gap-2">
@@ -265,24 +301,31 @@ function FormProjeto({
             name="nome"
             autoComplete="off"
             placeholder="Como o projeto aparece no apontamento"
+            disabled={enviando}
             className="sm:max-w-sm"
-            aria-invalid={erros.nome ? true : undefined}
-            aria-describedby={erros.nome ? "projeto-nome-erro" : undefined}
+            aria-invalid={erroNoNome ? true : undefined}
+            aria-describedby={nomeDoErro}
             value={nome}
             onChange={(e) => {
               setNome(e.target.value);
-              setErros((atual) => ({ ...atual, nome: undefined }));
+              setEditadoDepoisDoErro(true);
             }}
           />
-          <Button type="submit" className="self-start">
+          <Button type="submit" disabled={enviando} className="self-start">
             {primeiro ? "Cadastrar o primeiro projeto" : "Cadastrar projeto"}
           </Button>
         </div>
-        {erros.nome && (
-          <p id="projeto-nome-erro" role="alert" className="text-sm text-destructive">
-            {erros.nome}
+        {erro && !erroNoCliente && (
+          <p id={nomeDoErro} role="alert" className="text-sm text-destructive">
+            {erro.erro}
           </p>
         )}
+        <p role="status" className="text-sm empty:hidden">
+          {resultado?.ok &&
+            (resultado.clienteNome
+              ? `Projeto ${resultado.nome} cadastrado em ${resultado.clienteNome}.`
+              : `Projeto ${resultado.nome} cadastrado como projeto interno.`)}
+        </p>
       </div>
     </form>
   );
