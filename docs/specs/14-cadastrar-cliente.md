@@ -2,7 +2,7 @@
 issue: 14
 epic: 5
 slug: cadastrar-cliente
-status: design
+status: spec
 ---
 
 # #14 — Cadastrar cliente
@@ -103,6 +103,62 @@ Capturas de `/clientes` nos quatro estados e nos três roteiros (cadastrar, nome
 
 ## Técnica
 
-<!-- Preenchido por /fsf:spec: modelo de dados, contratos, regras, plano de testes, troca dos mocks, decisões. -->
+### Visão geral
+Nasce a tabela `cliente`, raiz dos projetos (#15) e da cobrança (CAP-6). O gestor cadastra pelo formulário de `/clientes` (server action → função de domínio, um único comando SQL); a lista lê do banco em ordem alfabética. Nome repetido é barrado por uma chave normalizada única (sem maiúsculas, acentos e espaços a mais). A página deixa de ser só protótipo: sem `?estado=` é real, em produção também, e o link Clientes entra no cabeçalho.
 
-_Pendente._
+### Modelo de dados
+| Tabela | Coluna | Tipo | Regras |
+|---|---|---|---|
+| `cliente` (nova) | `id` | text | PK (UUID gerado no domínio) |
+| | `nome` | text | not null; o nome como foi digitado, com espaços colapsados e sem as pontas; 1 a 120 caracteres |
+| | `nome_chave` | text | not null, **único** (`cliente_nome_chave_unique`); `nome` sem acentos, em minúsculas, espaços colapsados; check `nome_chave <> ''` |
+| | `created_at` | timestamptz | not null, default now (UTC; exibido em `America/Sao_Paulo`) |
+
+Sem relacionamentos nesta story: a #15 cria `projeto.cliente_id` apontando para `cliente.id`. Migração só aditiva (tabela nova).
+
+### Regras de negócio
+- `normalizarNomeCliente(nome)` em `src/lib/domain/clientes.ts` (pura) — tira as pontas e colapsa espaços internos; a tela e a action usam o mesmo texto (AC-14.1)
+- `chaveNomeCliente(nome)` em `src/lib/domain/clientes.ts` (pura) — remove acentos, passa para minúsculas (pt-BR) e colapsa espaços: "Ótica  Visão Clara" e "otica visao clara" têm a mesma chave (AC-14.2)
+- `cadastrarCliente(db, { nome, porId, agora })` em `src/lib/domain/clientes.ts` — um único `INSERT … SELECT … WHERE EXISTS (gestor ativo) ON CONFLICT (nome_chave) DO NOTHING RETURNING`; sem linha devolvida, uma leitura diz o motivo: `sem-permissao` (quem pede não é gestor ativo) ou `nome-repetido`, com o `nome` do cliente existente para a mensagem. Devolve `{ ok: true, cliente }` ou `{ ok: false, erro }`. A unicidade vale no banco, então dois cadastros simultâneos do mesmo nome criam um só (AC-14.1, AC-14.2)
+- `listarClientes(db)` em `src/lib/domain/clientes.ts` — todos os clientes por `nome_chave, id` (ordem alfabética sem depender de acento ou caixa), com `id`, `nome` e `createdAt`; lista vazia quando não há nenhum (AC-14.1, AC-14.3)
+
+### Contratos
+- **Leitura:** `listarClientes(db)` → `src/app/(app)/clientes/page.tsx` (dentro de `<Suspense>`, `connection()` antes, confere `obterPessoaAtual()` antes de ler) → `TelaClientes`, com `Cliente[]` (`cadastradoEm` por `dataCurta`) e `podeCadastrar` (papel gestor). Com `?estado=padrao|vazio|carregando|erro` e o modo protótipo permitido (`prototipoSemLoginPermitido()`), a página segue com a simulação, sem tocar no banco; em produção `?estado=` é ignorado.
+- **Server action** `cadastrarCliente(anterior, formData)` em `src/app/(app)/clientes/actions.ts` → `ResultadoAcao<MotivoCadastrarCliente, { nome: string }>` (usada com `useActionState`; `revalidatePath("/clientes")` no sucesso) · motivos e erros:
+  - `sem-permissao`: "Só gestores podem cadastrar clientes."
+  - `validacao`: "Informe o nome do cliente." (vazio) · "O nome do cliente pode ter até 120 caracteres."
+  - `nome-repetido`: "Já existe um cliente chamado {nome do existente}. Use outro nome ou confira se é o mesmo cliente."
+  - `servico`: "Não foi possível cadastrar agora. Nada foi alterado; tente de novo."
+  - Sucesso: a tela mostra "Cliente {nome} cadastrado." (AC-14.1)
+
+### Troca dos mocks
+| Mock do protótipo | Vira |
+|---|---|
+| `CLIENTES_SIMULADOS` e o cadastro em memória de `TelaClientes` | Lista de `listarClientes` e a action `cadastrarCliente`. O mock e o cadastro em memória ficam só para `?estado=` (modo protótipo, nunca em produção) |
+| `notFound()` em produção na página | Sai: a página é real |
+| Regra de nome repetido (`mesmoNome`/`normalizar`) na tela | Sai da tela; vale `chaveNomeCliente` do domínio, aplicada pelo banco (a simulação pode importar a função pura) |
+| Cabeçalho sem Clientes | Link Clientes em `src/components/app-shell.tsx` (todos os papéis) |
+| Formulário sempre visível | Só com `podeCadastrar`; profissional vê a lista e, sem clientes, a mensagem sem o botão |
+
+### Estados reais
+| Estado | Como aparece com dados reais |
+|---|---|
+| Vazio | `listarClientes` devolve `[]`: "Ainda não há clientes" e o botão Cadastrar o primeiro cliente (só gestor). O formulário fica no mesmo lugar da árvore ao passar de vazio para lista, para a frase "Cliente X cadastrado." sobreviver ao primeiro cadastro |
+| Carregando | `ClientesCarregando` no fallback do `<Suspense>` |
+| Erro | Falha de leitura cai em `src/app/(app)/error.tsx`; falha da action vira a mensagem `servico` no formulário |
+
+### Plano de testes
+| AC | Teste de aceite (`e2e/14-cadastrar-cliente.spec.ts`) | Como preparar o "Dado" | Unidade (Vitest) |
+|---|---|---|---|
+| AC-14.1 | `AC-14.1 — Cadastra um cliente`: gestor entra, abre `/clientes`, cadastra Acme e confere a linha "Acme" na tabela e "Cliente Acme cadastrado." no `role=status` | Entrar como o gestor do reset (`LIDA_GESTOR_*`) | `cadastrarCliente`, `listarClientes`, `normalizarNomeCliente` em `src/lib/domain/clientes.test.ts` |
+| AC-14.2 | `AC-14.2 — Nome repetido`: cadastra Acme de novo como "  acme " e confere o `role=alert` com "Já existe um cliente chamado Acme" e uma só linha Acme | Cadastrar Acme pela própria UI antes | `cadastrarCliente` (nome repetido com outra caixa, acento e espaços; `sem-permissao`), `chaveNomeCliente` |
+| AC-14.3 | `AC-14.3 — Nenhum cliente`: abre `/clientes` e confere "Ainda não há clientes" e o botão "Cadastrar o primeiro cliente" | Nada: o banco zerado do reset não tem clientes | `listarClientes` (lista vazia) |
+
+### Decisões e riscos
+- Unicidade por coluna `nome_chave` com índice único e `ON CONFLICT DO NOTHING`, em vez de ler antes de gravar — sem transações, só o banco garante que dois cadastros simultâneos não duplicam; a chave é calculada no domínio (JS), porque `unaccent` não existe no PGlite.
+- Profissional vê a lista de clientes, sem o formulário (escolha do Mr. Whiz) — o Contexto só limita o cadastro a gestores e as próximas stories (projeto, timer) precisam dos clientes visíveis; alternativa: `/clientes` só para gestor (`notFound()` para o profissional) e o link só para gestor.
+- Limite de 120 caracteres no nome (escolha do Mr. Whiz) — o PRD não define; evita nome absurdo na cobrança; alternativa: sem limite.
+- A action recusa quem não é gestor ativo pelo `WHERE EXISTS` do próprio comando e pela checagem de papel da sessão; a tela escondendo o botão não é a barreira.
+- A página real em produção só passa a existir quando este PR entra; o protótipo (`notFound()` em produção) some junto, como o Design pediu.
+- Sem "Ajuste de teste para a spec técnica" no Design: nenhum teste de aceite existente muda.
+- Dois padrões novos em `docs/arquitetura.md`: chave normalizada única contra duplicidade e página real com simulação por `?estado=`.
