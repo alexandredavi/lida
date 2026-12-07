@@ -22,6 +22,8 @@ export const user = pgTable(
     image: text("image"),
     papel: text("papel").notNull().default("profissional"),
     ativo: boolean("ativo").notNull().default(true),
+    // #13 — data da desativação; null enquanto a pessoa está ativa.
+    desativadoEm: timestamp("desativado_em", { withTimezone: true }),
     createdAt: criadoEm(),
     updatedAt: atualizadoEm(),
   },

@@ -2,7 +2,7 @@
 issue: 13
 epic: 4
 slug: desativar-pessoa
-status: spec
+status: dev
 ---
 
 # #13 — Desativar e reativar uma pessoa

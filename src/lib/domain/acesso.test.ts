@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { account, user } from "@/db/schema";
 import { criarDbDeTeste } from "@/db/testing";
 import {
+  buscarContaParaEntrar,
   buscarPessoaAtiva,
   buscarPessoaAtivaPorEmail,
   criarGestorInicial,
@@ -166,5 +167,32 @@ describe("buscarPessoaAtiva", () => {
     await db.update(user).set({ ativo: false }).where(eq(user.id, criado.pessoa.id));
 
     expect(await buscarPessoaAtiva(db, criado.pessoa.id)).toBeNull();
+  });
+});
+
+describe("buscarContaParaEntrar", () => {
+  it("devolve ativo e o hash da senha da conta ativa, com o e-mail normalizado", async () => {
+    const db = await criarDbDeTeste();
+    await criarGestorInicial(db, GESTOR);
+
+    expect(await buscarContaParaEntrar(db, `  ${GESTOR.email.toUpperCase()} `)).toEqual({
+      ativo: true,
+      senhaHash: GESTOR.senhaHash,
+    });
+  });
+
+  it("devolve a conta inativa, com ativo=false", async () => {
+    const db = await criarDbDeTeste();
+    const criado = await criarGestorInicial(db, GESTOR);
+    if (!criado.ok) throw new Error("gestor não criado");
+    await db.update(user).set({ ativo: false }).where(eq(user.id, criado.pessoa.id));
+
+    expect(await buscarContaParaEntrar(db, GESTOR.email)).toEqual({ ativo: false, senhaHash: GESTOR.senhaHash });
+  });
+
+  it("devolve null para e-mail inexistente", async () => {
+    const db = await criarDbDeTeste();
+
+    expect(await buscarContaParaEntrar(db, "ninguem@x.com")).toBeNull();
   });
 });
