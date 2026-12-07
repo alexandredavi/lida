@@ -24,6 +24,20 @@ Testes de aceite (`e2e/`, lint `fsf-arch/aceite`): conferem o que o AC diz, no e
 - **Toda regra de negócio da spec tem teste de unidade**: a função listada em "Regras de negócio" existe no arquivo citado e tem um `describe("<funcao>")` no `.test.ts` ao lado. O CI barra (`npm run trace`).
 - **Dinheiro** em centavos (inteiro). **Datas** em UTC no banco, exibidas em `America/Sao_Paulo`.
 - **Mensagens** de erro e validação em PT-BR, no tom do DS.
+- **Protótipo sem login fora da produção**: tela interna aberta com `?estado=` mostra a simulação sem login no preview e no app local; em produção, nunca. Veja "Login e modo protótipo", abaixo.
+
+## Login e modo protótipo
+
+O login tem uma barreira cedo, otimista, em `src/proxy.ts` (só olha se há cookie de sessão), e a checagem que vale no layout do grupo, `src/app/(app)/layout.tsx` (`obterPessoaAtual()`). Junto vem o **modo protótipo** (`src/lib/prototipo.ts`): fora da produção, uma tela interna aberta com `?estado=` mostra a simulação do protótipo sem login, com uma pessoa simulada (Bruno Carvalho, gestor) no cabeçalho. É assim que a pessoa revisora abre os links do PR de protótipo no preview da Vercel (que usa o banco de produção: ninguém precisa entrar com um usuário real) e que o `capturas.mjs` fotografa as telas internas. Sem `?estado=`, ou em produção, o login continua obrigatório.
+
+O que não pode se perder:
+
+1. **O proxy apaga o cabeçalho `x-lida-prototipo` vindo do navegador antes de decidir.** Só ele o põe, e só sem cookie de sessão e com `?estado=`. Sem o `delete`, qualquer um forja a marca.
+2. **O layout confere o modo antes de ler a sessão.** Com a marca, ele não chama `obterPessoaAtual()` nem o banco: o `next start` do `capturas.mjs` roda sem o segredo do Better Auth e quebraria ao ler a sessão.
+3. **Produção nunca entra no modo** (`VERCEL_ENV=production`): o proxy não marca e o layout não confia na marca, mesmo que ela chegue.
+4. **A simulação usa só mocks.** As ações da tela simulada são em memória. Toda server action continua exigindo sessão (lê a pessoa no começo e recusa sem ela): da tela simulada nada é gravado.
+5. **Página real confere a sessão antes de ler o banco**, sem contar só com o layout: com a marca e um `?estado=` que a página não conhece, ela segue para o caminho real, e ali `obterPessoaAtual()` sem pessoa não pode mostrar dado nenhum.
+6. O teste de aceite de "página interna exige entrada" (AC-10.3) abre a rota **sem** `?estado=`: continua valendo.
 
 ## Padrões desta aplicação
 
