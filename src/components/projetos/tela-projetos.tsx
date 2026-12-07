@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -23,19 +23,20 @@ export function TelaProjetos({
   simulacao: boolean;
 }) {
   const [projetos, setProjetos] = useState(projetosIniciais);
-  const [cadastrado, setCadastrado] = useState<{ projeto: string; cliente: string } | null>(null);
-
-  if (clientes.length === 0) return <SemClientes simulacao={simulacao} />;
+  // cliente null: projeto interno (sem cliente).
+  const [cadastrado, setCadastrado] = useState<{ projeto: string; cliente: string | null } | null>(null);
 
   const vazio = projetos.length === 0;
+  const semClientes = clientes.length === 0;
   const clientesEmOrdem = ordenarPorNome(clientes);
   const comProjetos = clientesEmOrdem.filter((c) => projetos.some((p) => p.clienteId === c.id));
   const semProjetos = clientesEmOrdem.filter((c) => !projetos.some((p) => p.clienteId === c.id));
+  const internos = ordenarPorNome(projetos.filter((p) => p.clienteId === null));
 
-  function cadastrar(cliente: Cliente, nome: string) {
-    const novo: Projeto = { id: `p-${Date.now()}`, clienteId: cliente.id, nome, cadastradoEm: hoje() };
+  function cadastrar(cliente: Cliente | null, nome: string) {
+    const novo: Projeto = { id: `p-${Date.now()}`, clienteId: cliente?.id ?? null, nome, cadastradoEm: hoje() };
     setProjetos((atual) => [...atual, novo]);
-    setCadastrado({ projeto: nome, cliente: cliente.nome });
+    setCadastrado({ projeto: nome, cliente: cliente?.nome ?? null });
   }
 
   return (
@@ -46,10 +47,7 @@ export function TelaProjetos({
           {vazio ? (
             "Nenhum projeto cadastrado"
           ) : (
-            <>
-              <span className="tabular-nums">{contarProjetos(projetos.length)}</span> em{" "}
-              <span className="tabular-nums">{comProjetos.length}</span> {comProjetos.length === 1 ? "cliente" : "clientes"}
-            </>
+            <ResumoDaContagem total={projetos.length} internos={internos.length} clientes={comProjetos.length} />
           )}
         </p>
       </div>
@@ -58,7 +56,8 @@ export function TelaProjetos({
         <div className="flex flex-col gap-1">
           <h2 className="font-heading text-xl font-medium">Ainda não há projetos</h2>
           <p className="text-sm text-muted-foreground">
-            O projeto é onde o time aponta as horas. Escolha o cliente e dê um nome ao primeiro projeto.
+            O projeto é onde o time aponta as horas. Escolha o cliente, ou deixe sem cliente para um projeto interno, e
+            dê um nome ao primeiro projeto.
           </p>
         </div>
       )}
@@ -66,8 +65,23 @@ export function TelaProjetos({
       <div className="flex flex-col gap-3">
         <FormProjeto clientes={clientesEmOrdem} primeiro={vazio} onCadastrar={cadastrar} />
         <p role="status" className="text-sm empty:hidden">
-          {cadastrado && `Projeto ${cadastrado.projeto} cadastrado em ${cadastrado.cliente}.`}
+          {cadastrado &&
+            (cadastrado.cliente
+              ? `Projeto ${cadastrado.projeto} cadastrado em ${cadastrado.cliente}.`
+              : `Projeto ${cadastrado.projeto} cadastrado como projeto interno.`)}
         </p>
+        {semClientes && (
+          <p className="text-sm text-muted-foreground">
+            Ainda não há clientes no Lida, então só dá para cadastrar projeto interno.{" "}
+            <Link
+              href={simulacao ? "/clientes?estado=vazio" : "/clientes"}
+              className="text-foreground underline underline-offset-4"
+            >
+              Cadastrar um cliente
+            </Link>
+            .
+          </p>
+        )}
       </div>
 
       {!vazio && (
@@ -115,6 +129,28 @@ export function TelaProjetos({
                 </TableBody>
               );
             })}
+            {internos.length > 0 && (
+              <TableBody aria-label="Projetos internos">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead colSpan={2} scope="colgroup" className="h-auto pt-8 pb-2 whitespace-normal">
+                    <div className="flex items-baseline justify-between gap-4">
+                      <h3 className="font-heading text-xl font-medium">Projetos internos</h3>
+                      <span className="shrink-0 text-sm font-normal text-muted-foreground tabular-nums">
+                        {contarProjetos(internos.length)}
+                      </span>
+                    </div>
+                  </TableHead>
+                </TableRow>
+                {internos.map((p) => (
+                  <TableRow key={p.id}>
+                    <TableCell className="font-medium whitespace-normal">{p.nome}</TableCell>
+                    <TableCell className="text-right font-mono tabular-nums text-muted-foreground">
+                      {p.cadastradoEm}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            )}
           </Table>
           {semProjetos.length > 0 && (
             <p className="text-sm text-muted-foreground">
@@ -139,7 +175,36 @@ export function TelaProjetos({
   );
 }
 
-type Erros = { cliente?: string; nome?: string };
+// "10 projetos em 5 clientes", "2 projetos internos" ou "12 projetos: 10 em 5 clientes e 2 internos".
+function ResumoDaContagem({ total, internos, clientes }: { total: number; internos: number; clientes: number }) {
+  const deClientes = total - internos;
+  const nClientes = (
+    <>
+      <span className="tabular-nums">{clientes}</span> {clientes === 1 ? "cliente" : "clientes"}
+    </>
+  );
+  if (internos === 0) {
+    return (
+      <>
+        <span className="tabular-nums">{contarProjetos(total)}</span> em {nClientes}
+      </>
+    );
+  }
+  if (deClientes === 0) {
+    return <span className="tabular-nums">{total === 1 ? "1 projeto interno" : `${total} projetos internos`}</span>;
+  }
+  return (
+    <>
+      <span className="tabular-nums">{contarProjetos(total)}</span>: <span className="tabular-nums">{deClientes}</span>{" "}
+      em {nClientes} e <span className="tabular-nums">{internos}</span> {internos === 1 ? "interno" : "internos"}
+    </>
+  );
+}
+
+type Erros = { nome?: string };
+
+// Valor da opção "Sem cliente": o Select começa sem escolha, que também vale como projeto interno.
+const INTERNO = "interno";
 
 function FormProjeto({
   clientes,
@@ -148,25 +213,24 @@ function FormProjeto({
 }: {
   clientes: Cliente[];
   primeiro: boolean;
-  onCadastrar: (cliente: Cliente, nome: string) => void;
+  onCadastrar: (cliente: Cliente | null, nome: string) => void;
 }) {
   const [clienteId, setClienteId] = useState<string | null>(null);
   const [nome, setNome] = useState("");
   const [erros, setErros] = useState<Erros>({});
-  const itens = clientes.map((c) => ({ value: c.id, label: c.nome }));
+  const itens = [
+    { value: INTERNO, label: "Sem cliente (projeto interno)" },
+    ...clientes.map((c) => ({ value: c.id, label: c.nome })),
+  ];
 
   function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     const limpo = limparNome(nome);
     const cliente = clientes.find((c) => c.id === clienteId);
-    const novos: Erros = {
-      // AC-15.2: todo projeto pertence a um cliente.
-      cliente: cliente ? undefined : "Escolha o cliente do projeto. Todo projeto pertence a um cliente.",
-      nome: limpo ? undefined : "Informe o nome do projeto.",
-    };
-    setErros(novos);
-    if (!cliente || !limpo) return;
-    onCadastrar(cliente, limpo);
+    setErros({ nome: limpo ? undefined : "Informe o nome do projeto." });
+    if (!limpo) return;
+    // AC-15.2: sem cliente escolhido, o projeto é interno.
+    onCadastrar(cliente ?? null, limpo);
     // O cliente continua escolhido: é comum cadastrar mais de um projeto do mesmo cliente em seguida.
     setNome("");
   }
@@ -178,18 +242,10 @@ function FormProjeto({
         <Select
           items={itens}
           value={clienteId}
-          onValueChange={(valor) => {
-            setClienteId(valor);
-            setErros((atual) => ({ ...atual, cliente: undefined }));
-          }}
+          onValueChange={(valor) => setClienteId(valor === INTERNO ? null : valor)}
         >
-          <SelectTrigger
-            id="projeto-cliente"
-            className="w-full sm:max-w-sm"
-            aria-invalid={erros.cliente ? true : undefined}
-            aria-describedby={erros.cliente ? "projeto-cliente-erro" : undefined}
-          >
-            <SelectValue placeholder="Escolha o cliente" />
+          <SelectTrigger id="projeto-cliente" className="w-full sm:max-w-sm">
+            <SelectValue placeholder="Sem cliente (projeto interno)" />
           </SelectTrigger>
           <SelectContent>
             {itens.map((item) => (
@@ -199,11 +255,6 @@ function FormProjeto({
             ))}
           </SelectContent>
         </Select>
-        {erros.cliente && (
-          <p id="projeto-cliente-erro" role="alert" className="text-sm text-destructive">
-            {erros.cliente}
-          </p>
-        )}
       </div>
 
       <div className="flex flex-col gap-2">
@@ -234,34 +285,6 @@ function FormProjeto({
         )}
       </div>
     </form>
-  );
-}
-
-function SemClientes({ simulacao }: { simulacao: boolean }) {
-  return (
-    <div className="flex max-w-3xl flex-col gap-8">
-      <div className="flex flex-col gap-1">
-        <h1 className="font-heading text-3xl font-semibold tracking-tight">Projetos</h1>
-        <p className="text-sm text-muted-foreground">Nenhum projeto cadastrado</p>
-      </div>
-      <section aria-labelledby="sem-clientes" className="flex flex-col items-start gap-4">
-        <div className="flex flex-col gap-1">
-          <h2 id="sem-clientes" className="font-heading text-xl font-medium">
-            Cadastre um cliente antes
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Todo projeto pertence a um cliente, e ainda não há clientes no Lida. Cadastre o cliente e volte aqui para
-            criar o projeto.
-          </p>
-        </div>
-        <Link
-          href={simulacao ? "/clientes?estado=vazio" : "/clientes"}
-          className={buttonVariants({ variant: "default" })}
-        >
-          Ir para Clientes
-        </Link>
-      </section>
-    </div>
   );
 }
 

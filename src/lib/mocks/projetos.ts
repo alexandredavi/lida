@@ -30,4 +30,7 @@ export const PROJETOS_SIMULADOS: Projeto[] = [
     nome: "Provador virtual de armações",
     cadastradoEm: "06/05/2026",
   },
+  // Projetos internos (sem cliente): o estúdio paga as horas, mas não há o que cobrar de ninguém.
+  { id: "p-interno-institucional", clienteId: null, nome: "Site institucional do estúdio", cadastradoEm: "12/02/2025" },
+  { id: "p-interno-treinamento", clienteId: null, nome: "Treinamento e estudos", cadastradoEm: "14/04/2025" },
 ];

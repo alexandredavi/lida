@@ -34,7 +34,7 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/projetos">, "searchPa
       </AvisoErroDaPagina>
     );
   }
-  // vazio: há clientes, mas nenhum projeto. sem-clientes: nem clientes há, então não dá para cadastrar projeto.
+  // vazio: há clientes, mas nenhum projeto. sem-clientes: nem clientes há, então só dá para cadastrar projeto interno.
   const semClientes = estado === "sem-clientes";
   const vazio = estado === "vazio" || semClientes;
   return (
