@@ -35,7 +35,7 @@ O Lida é o lugar onde a empresa registra o tempo de trabalho e de onde sai, sem
 - **Job atendido:** jobs 1 e 2
 - **Descrição:** o gestor cadastra clientes e os projetos de cada cliente, e define quais profissionais atuam em cada projeto.
 - **Regras de negócio:**
-  - Todo projeto pertence a exatamente um cliente.
+  - Um projeto pertence a um cliente ou, sem cliente, é um **projeto interno** (trabalho do estúdio que não se cobra de ninguém). O projeto interno entra no fechamento do mês (pagamento ao profissional) e fica fora da cobrança por cliente.
   - Profissional só aponta horas nos projetos em que está alocado.
   - Cliente e projeto podem ser arquivados: somem das escolhas de apontamento, mas continuam nos relatórios de períodos passados.
 
