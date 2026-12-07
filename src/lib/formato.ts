@@ -17,6 +17,18 @@ export function hojePorExtenso(agora: Date = new Date()): string {
 
 const diaEMes = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone: FUSO });
 
+const diaMesEAno = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  timeZone: FUSO,
+});
+
+// Ex.: "02/12/2026".
+export function dataCompleta(data: Date): string {
+  return diaMesEAno.format(data);
+}
+
 // Ex.: "02/12".
 export function dataCurta(data: Date): string {
   return diaEMes.format(data);

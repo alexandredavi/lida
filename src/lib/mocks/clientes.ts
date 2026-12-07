@@ -1,4 +1,4 @@
-// Protótipo da #14 (cadastrar cliente). O /fsf:dev troca por dados reais e apaga este arquivo.
+// Simulação da #14 (cadastrar cliente), só para o ?estado= fora da produção. A página real lê do banco.
 import type { Cliente } from "@/lib/types/cliente";
 
 // ?estado=padrao: os clientes do Estúdio Paineira. A Cervejaria Serra Azul serve para ver o nome repetido (AC-14.2).

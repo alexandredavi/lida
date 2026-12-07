@@ -1,7 +1,7 @@
 // Schema do banco (Drizzle). Cada story adiciona as suas tabelas aqui, conforme a seção Técnica da spec.
 // Depois de mudar: `npm run db:generate` cria a migração em ./drizzle (commitada junto).
 import { sql } from "drizzle-orm";
-import { boolean, check, index, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, check, index, pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
 
 const criadoEm = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const atualizadoEm = () =>
@@ -87,6 +87,22 @@ export const convite = pgTable(
   (t) => [
     check("convite_papel_check", sql`${t.papel} in ('gestor', 'profissional')`),
     index("convite_convidado_por_id_idx").on(t.convidadoPorId),
+  ],
+);
+
+// #14 — Cliente: a raiz dos projetos (#15) e da cobrança. `nomeChave` é o nome sem acento, em minúsculas e
+// com espaços colapsados (calculada no domínio): o índice único barra o nome repetido.
+export const cliente = pgTable(
+  "cliente",
+  {
+    id: text("id").primaryKey(),
+    nome: text("nome").notNull(),
+    nomeChave: text("nome_chave").notNull(),
+    createdAt: criadoEm(),
+  },
+  (t) => [
+    unique("cliente_nome_chave_unique").on(t.nomeChave),
+    check("cliente_nome_chave_check", sql`${t.nomeChave} <> ''`),
   ],
 );
 

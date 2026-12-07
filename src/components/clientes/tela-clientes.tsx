@@ -1,27 +1,48 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useActionState, useState } from "react";
+import { cadastrarCliente, type ResultadoCadastrarCliente } from "@/app/(app)/clientes/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { chaveNomeCliente, normalizarNomeCliente } from "@/lib/domain/clientes";
+import { dataCompleta } from "@/lib/formato";
 import type { Cliente } from "@/lib/types/cliente";
 
-// Protótipo da #14: o cadastro é em memória. O /fsf:dev troca por uma server action.
-export function TelaClientes({ clientesIniciais }: { clientesIniciais: Cliente[] }) {
-  const [clientes, setClientes] = useState(clientesIniciais);
-  const [cadastrado, setCadastrado] = useState<string | null>(null);
-  const vazio = clientes.length === 0;
+type Acao = (anterior: ResultadoCadastrarCliente | null, formData: FormData) => Promise<ResultadoCadastrarCliente>;
 
-  function cadastrar(nome: string): string | null {
-    const repetido = clientes.find((c) => mesmoNome(c.nome, nome));
-    if (repetido) return repetido.nome;
-    const novo: Cliente = { id: `c-${Date.now()}`, nome, cadastradoEm: hoje() };
-    setClientes((atual) => [...atual, novo].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")));
-    setCadastrado(nome);
-    return null;
-  }
+// `simulado` (só com ?estado= fora da produção): o cadastro é em memória e não toca o banco.
+// Sem ele, o cadastro é a server action e a lista vem do servidor.
+export function TelaClientes({
+  clientes,
+  podeCadastrar,
+  simulado = false,
+}: {
+  clientes: Cliente[];
+  podeCadastrar: boolean;
+  simulado?: boolean;
+}) {
+  const [simulados, setSimulados] = useState(clientes);
+  const lista = simulado ? simulados : clientes;
+  const vazio = lista.length === 0;
+
+  const simularCadastro: Acao = async (_anterior, formData) => {
+    const nome = normalizarNomeCliente(String(formData.get("nome") ?? ""));
+    if (!nome) return { ok: false, motivo: "validacao", erro: "Informe o nome do cliente." };
+    const repetido = simulados.find((c) => chaveNomeCliente(c.nome) === chaveNomeCliente(nome));
+    if (repetido) {
+      return {
+        ok: false,
+        motivo: "nome-repetido",
+        erro: `Já existe um cliente chamado ${repetido.nome}. Use outro nome ou confira se é o mesmo cliente.`,
+      };
+    }
+    const novo: Cliente = { id: `c-${Date.now()}`, nome, cadastradoEm: dataCompleta(new Date()) };
+    setSimulados((atual) => [...atual, novo].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")));
+    return { ok: true, nome };
+  };
 
   return (
     <div className="flex max-w-3xl flex-col gap-8">
@@ -32,58 +53,59 @@ export function TelaClientes({ clientesIniciais }: { clientesIniciais: Cliente[]
             "Nenhum cliente cadastrado"
           ) : (
             <>
-              <span className="tabular-nums">{clientes.length}</span> {clientes.length === 1 ? "cliente" : "clientes"}
+              <span className="tabular-nums">{lista.length}</span> {lista.length === 1 ? "cliente" : "clientes"}
             </>
           )}
         </p>
       </div>
 
       {vazio ? (
-        <section aria-labelledby="sem-clientes" className="flex flex-col gap-6">
-          <div className="flex flex-col gap-1">
-            <h2 id="sem-clientes" className="font-heading text-xl font-medium">
-              Ainda não há clientes
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              O cliente é a base dos projetos e da cobrança do mês. Cadastre o primeiro para depois criar os projetos
-              dele.
-            </p>
-          </div>
-          <FormCliente primeiro onCadastrar={cadastrar} />
+        <section aria-labelledby="sem-clientes" className="flex flex-col gap-1">
+          <h2 id="sem-clientes" className="font-heading text-xl font-medium">
+            Ainda não há clientes
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            O cliente é a base dos projetos e da cobrança do mês.
+            {podeCadastrar
+              ? " Cadastre o primeiro para depois criar os projetos dele."
+              : " Peça a um gestor para cadastrar o primeiro."}
+          </p>
         </section>
-      ) : (
-        <>
-          <FormCliente primeiro={false} onCadastrar={cadastrar} />
-          <section aria-labelledby="lista-de-clientes" className="flex flex-col gap-4">
-            <h2 id="lista-de-clientes" className="sr-only">
-              Lista de clientes
-            </h2>
-            <p role="status" className="text-sm empty:hidden">
-              {cadastrado && `Cliente ${cadastrado} cadastrado.`}
-            </p>
-            <ListaClientes clientes={clientes} />
-          </section>
-        </>
+      ) : null}
+
+      {/* O formulário fica no mesmo lugar da árvore ao passar de vazio para lista: a frase de sucesso sobrevive. */}
+      {podeCadastrar ? <FormCliente primeiro={vazio} acao={simulado ? simularCadastro : cadastrarCliente} /> : null}
+
+      {vazio ? null : (
+        <section aria-labelledby="lista-de-clientes" className="flex flex-col gap-4">
+          <h2 id="lista-de-clientes" className="sr-only">
+            Lista de clientes
+          </h2>
+          <ListaClientes clientes={lista} />
+        </section>
       )}
     </div>
   );
 }
 
-function FormCliente({ primeiro, onCadastrar }: { primeiro: boolean; onCadastrar: (nome: string) => string | null }) {
+function FormCliente({ primeiro, acao }: { primeiro: boolean; acao: Acao }) {
+  const [resultado, executar, enviando] = useActionState(acao, null);
   const [nome, setNome] = useState("");
-  const [repetido, setRepetido] = useState<string | null>(null);
+  const [editadoDepoisDoErro, setEditadoDepoisDoErro] = useState(false);
+  const [resultadoVisto, setResultadoVisto] = useState<typeof resultado>(null);
 
-  function enviar(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    const limpo = nome.trim().replace(/\s+/g, " ");
-    if (!limpo) return;
-    const existente = onCadastrar(limpo);
-    setRepetido(existente);
-    if (!existente) setNome("");
+  // Quando a action responde: limpa o campo no sucesso e volta a mostrar o erro.
+  if (resultado !== resultadoVisto) {
+    setResultadoVisto(resultado);
+    setEditadoDepoisDoErro(false);
+    if (resultado?.ok) setNome("");
   }
 
+  const erro = resultado && !resultado.ok && !editadoDepoisDoErro ? resultado : null;
+  const repetido = erro?.motivo === "nome-repetido";
+
   return (
-    <form onSubmit={enviar} className="flex flex-col gap-2" aria-label="Cadastrar cliente">
+    <form action={executar} className="flex flex-col gap-2" aria-label="Cadastrar cliente">
       <Label htmlFor="cliente-nome">Nome do cliente</Label>
       <div className="flex flex-col gap-2 sm:flex-row">
         <Input
@@ -92,24 +114,28 @@ function FormCliente({ primeiro, onCadastrar }: { primeiro: boolean; onCadastrar
           autoComplete="off"
           placeholder="Como o cliente aparece na cobrança"
           required
+          disabled={enviando}
           className="sm:max-w-sm"
           aria-invalid={repetido ? true : undefined}
           aria-describedby={repetido ? "cliente-repetido" : undefined}
           value={nome}
           onChange={(e) => {
             setNome(e.target.value);
-            setRepetido(null);
+            setEditadoDepoisDoErro(true);
           }}
         />
-        <Button type="submit" className="self-start">
+        <Button type="submit" disabled={enviando} className="self-start">
           {primeiro ? "Cadastrar o primeiro cliente" : "Cadastrar cliente"}
         </Button>
       </div>
-      {repetido && (
-        <p id="cliente-repetido" role="alert" className="text-sm text-destructive">
-          Já existe um cliente chamado {repetido}. Use outro nome ou confira se é o mesmo cliente.
+      {erro && (
+        <p id={repetido ? "cliente-repetido" : undefined} role="alert" className="text-sm text-destructive">
+          {erro.erro}
         </p>
       )}
+      <p role="status" className="text-sm empty:hidden">
+        {resultado?.ok && `Cliente ${resultado.nome} cadastrado.`}
+      </p>
     </form>
   );
 }
@@ -133,26 +159,6 @@ function ListaClientes({ clientes }: { clientes: Cliente[] }) {
       </TableBody>
     </Table>
   );
-}
-
-// Mesmo nome = igual depois de ignorar maiúsculas, acentos e espaços a mais ("Ótica  visão clara" = "Ótica Visão Clara").
-function mesmoNome(a: string, b: string): boolean {
-  return normalizar(a) === normalizar(b);
-}
-
-function normalizar(nome: string): string {
-  return nome
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .trim()
-    .replace(/\s+/g, " ")
-    .toLocaleLowerCase("pt-BR");
-}
-
-const formatoData = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo" });
-
-function hoje(): string {
-  return formatoData.format(new Date());
 }
 
 export function ClientesCarregando() {
