@@ -2,7 +2,7 @@
 issue: 14
 epic: 5
 slug: cadastrar-cliente
-status: spec
+status: dev
 ---
 
 # #14 — Cadastrar cliente
@@ -162,3 +162,9 @@ Sem relacionamentos nesta story: a #15 cria `projeto.cliente_id` apontando para 
 - A página real em produção só passa a existir quando este PR entra; o protótipo (`notFound()` em produção) some junto, como o Design pediu.
 - Sem "Ajuste de teste para a spec técnica" no Design: nenhum teste de aceite existente muda.
 - Dois padrões novos em `docs/arquitetura.md`: chave normalizada única contra duplicidade e página real com simulação por `?estado=`.
+
+### Notas de implementação
+- `TelaClientes` ganhou as props `clientes`, `podeCadastrar` e `simulado` (no lugar de `clientesIniciais`); com `simulado` o cadastro é em memória (mesma `chaveNomeCliente` do domínio), sem `simulado` é a server action.
+- A frase "Cliente X cadastrado." e o erro ficam dentro do formulário, que não sai do lugar da árvore ao passar de vazio para lista.
+- Nova `dataCompleta` em `src/lib/formato.ts` (dd/mm/aaaa) para a data de cadastro.
+- `?estado=` só vale para os quatro valores conhecidos; outro valor segue para o caminho real.
