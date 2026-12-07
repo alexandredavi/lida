@@ -1,13 +1,10 @@
 // Protótipo da #13 (desativar e reativar uma pessoa). O /fsf:dev troca por dados reais e apaga este arquivo.
+import { PESSOA_DO_PROTOTIPO } from "@/lib/prototipo";
 import type { Pessoa } from "@/lib/types/acesso";
 import type { Membro } from "@/lib/types/time";
 
-export const GESTOR_SIMULADO: Pessoa = {
-  id: "p-bruno",
-  nome: "Bruno Carvalho",
-  email: "bruno.carvalho@estudiopaineira.com.br",
-  papel: "gestor",
-};
+// O gestor da simulação é a mesma pessoa que o cabeçalho mostra no modo protótipo, sem login.
+export const GESTOR_SIMULADO: Pessoa = PESSOA_DO_PROTOTIPO;
 
 const ANA: Membro = {
   id: "p-ana",

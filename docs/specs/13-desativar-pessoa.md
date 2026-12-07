@@ -68,7 +68,17 @@ Cenário: Gestor não se desativa
 | AC-13.2 | `/time?estado=inativa` | Ana já começa inativa. No menu dela, clique em Reativar acesso: ela volta a Ativo e a linha de status diz "Já dá para entrar com a mesma senha". |
 | AC-13.3 | `/time?estado=padrao` | A linha "Bruno Carvalho (você)", o único gestor, não tem menu de ações: não há como desativar o próprio acesso. |
 
-No preview, o `/time` exige sessão: entre antes como gestor. Até o /fsf:dev, o cabeçalho do shell mostra quem está logado, e a lista mostra o time do mock com Bruno Carvalho como "você".
+**Sem login no protótipo.** Fora da produção (no preview da Vercel e no app local), uma tela interna aberta com `?estado=` abre sem sessão. O cabeçalho mostra a pessoa simulada (Bruno Carvalho, gestor). Funciona assim:
+- o `src/proxy.ts` deixa a requisição passar e a marca com um cabeçalho interno, apagando qualquer cópia que tenha vindo do navegador;
+- o `src/app/(app)/layout.tsx` usa a pessoa de `src/lib/prototipo.ts`, sem ler a sessão nem o banco.
+
+O que continua igual:
+- sem `?estado=`, e sempre em produção (`VERCEL_ENV=production`), o login é obrigatório;
+- server actions chamadas da simulação, como Enviar convite, continuam exigindo sessão.
+
+Isto vale para todas as stories daqui em diante e não é apagado pelo /fsf:dev.
+
+Com login (o seu usuário no preview), o cabeçalho mostra você, e a lista mostra o time do mock com Bruno Carvalho como "você".
 
 ### Estados
 | Estado | URL |
@@ -98,7 +108,7 @@ O `listarTime` passa a devolver também as pessoas inativas, com a data da desat
 **Para a spec técnica decidir:** hoje a action `entrar` responde "E-mail ou senha incorretos" para quem está inativo, para não revelar quem tem conta (#10). O AC-13.1 pede a mensagem de acesso desativado. A proposta do protótipo é mostrar "Acesso desativado" só depois de a senha conferir. Assim, quem não sabe a senha continua sem descobrir se a conta existe.
 
 ### Autocrítica visual
-O `/entrar` foi capturado pelo `capturas.mjs` (`.fsf/capturas/13-rodada-1`). O `/time` exige sessão, e o script sobe o app sem login. Por isso foi conferido no navegador do app, com o build local, o banco em memória e o gestor de teste do `playwright.config.ts`, em desktop e celular, nas duas rodadas.
+O `/entrar` foi capturado pelo `capturas.mjs` (`.fsf/capturas/13-rodada-1`). As rodadas 1 e 2 do `/time` foram conferidas no navegador do app, com login do gestor de teste. Com o modo protótipo sem login, a rodada 3 (`.fsf/capturas/13-rodada-3`) passou pelo `capturas.mjs`: todos os estados e o roteiro de desativar, reativar e da falha, em desktop e celular, sem erro no console. Ela também confirma que o `/time` sem `?estado=` continua levando para a tela de entrar.
 - **Preciso, no celular:** o e-mail quebrava no meio da palavra (`break-all`, que já vinha da #11). Com a coluna nova de ações, ficou pior → agora quebra antes do `@` e só quebra o domínio se ele não couber.
 - **Sereno:** a linha de status vazia abria um espaço acima da tabela → some quando está vazia (`empty:hidden`).
 - **Direto:** uma ação principal por tela continua sendo Enviar convite. Desativar e reativar ficam no menu da linha, e a confirmação destrutiva só aparece no diálogo.
