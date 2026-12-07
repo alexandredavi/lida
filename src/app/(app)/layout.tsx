@@ -1,6 +1,8 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { AppShell, ShellCarregando } from "@/components/app-shell";
+import { CABECALHO_PROTOTIPO, PESSOA_DO_PROTOTIPO, prototipoSemLoginPermitido } from "@/lib/prototipo";
 import { obterPessoaAtual } from "@/lib/sessao";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
@@ -12,7 +14,12 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
 }
 
 // A checagem de acesso que vale (AC-10.3): sem pessoa ativa na sessão, a página interna não abre.
+// Exceção do modo protótipo (src/lib/prototipo.ts): fora da produção, a tela aberta com ?estado=
+// (marcada pelo proxy, que só marca quando não há cookie de sessão) mostra a simulação com uma pessoa
+// simulada, sem consultar a sessão nem o banco.
 async function ShellComSessao({ children }: { children: React.ReactNode }) {
+  const prototipo = prototipoSemLoginPermitido() && (await headers()).get(CABECALHO_PROTOTIPO) === "1";
+  if (prototipo) return <AppShell pessoa={PESSOA_DO_PROTOTIPO}>{children}</AppShell>;
   const pessoa = await obterPessoaAtual();
   if (!pessoa) redirect("/entrar");
   return <AppShell pessoa={pessoa}>{children}</AppShell>;
