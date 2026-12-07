@@ -2,7 +2,7 @@
 issue: 13
 epic: 4
 slug: desativar-pessoa
-status: backlog
+status: design
 ---
 
 # #13 — Desativar e reativar uma pessoa
@@ -57,9 +57,53 @@ Cenário: Gestor não se desativa
 
 ## Design
 
-<!-- Preenchido por /fsf:prototipo: telas, estados (vazio, carregando, erro), componentes do DS usados, link do preview. -->
+### Rotas
+- `/time?estado=padrao`: o Time da #11 com uma coluna de ações. Cada linha de pessoa, menos a sua e as de convite pendente, tem um menu ("Ações de <nome>") com **Desativar acesso** para quem está ativo e **Reativar acesso** para quem está inativo. Desativar pede confirmação num `Dialog`; reativar é direto. Depois de cada ação, uma linha de status diz o que aconteceu. Quem está inativo fica na mesma lista, com o nome em cinza, o selo **Inativo** e a data ("desde 14/10"), e o resumo do topo conta "· 1 inativa". Simulação em memória, sem tocar no banco. Sem `?estado=`, a página segue real, intacta.
+- `/entrar?estado=desativado`: a tela de entrar como fica depois de Ana, desativada, tentar entrar: o aviso "Acesso desativado", com o e-mail dela no campo. O `?estado=` é lido no navegador, e a página continua estática. Um `Suspense` em volta do formulário quebrou o AC-10.1 e o AC-12.3: o campo era trocado enquanto o teste digitava.
 
-_Pendente._
+### Como ver cada critério
+| AC | Onde | Como |
+|---|---|---|
+| AC-13.1 | `/time?estado=padrao` → `/entrar?estado=desativado` | No menu de Ana Beatriz Lopes (⋯), clique em Desativar acesso e confirme no diálogo. Ana passa a Inativo, com a data de hoje, e o topo conta "2 inativas". Em `/entrar?estado=desativado` aparece o que Ana vê ao tentar entrar: "Acesso desativado". |
+| AC-13.2 | `/time?estado=inativa` | Ana já começa inativa. No menu dela, clique em Reativar acesso: ela volta a Ativo e a linha de status diz "Já dá para entrar com a mesma senha". |
+| AC-13.3 | `/time?estado=padrao` | A linha "Bruno Carvalho (você)", o único gestor, não tem menu de ações: não há como desativar o próprio acesso. |
+
+No preview, o `/time` exige sessão: entre antes como gestor. Até o /fsf:dev, o cabeçalho do shell mostra quem está logado, e a lista mostra o time do mock com Bruno Carvalho como "você".
+
+### Estados
+| Estado | URL |
+|---|---|
+| Padrão (Ana ativa) | `/time?estado=padrao` |
+| Ana inativa | `/time?estado=inativa` |
+| Carregando | `/time?estado=carregando` |
+| Erro | `/time?estado=erro`: a ação falha. Desativar mostra no diálogo "Não foi possível desativar agora", com "Tentar de novo"; reativar mostra o aviso em vermelho acima da lista. A falha ao carregar a página é o `error.tsx` real da #11. |
+| Acesso desativado | `/entrar?estado=desativado` |
+| Vazio | Não se aplica: o Time sempre tem pelo menos o gestor que está vendo a tela. O "time só com você" é o estado real da #11 (AC-11.4). |
+
+### Componentes do DS
+`DropdownMenu` (as ações de cada linha, como o README do DS manda para ações secundárias de uma linha), `Dialog` (a confirmação de desativar), `Button` (`ghost` no gatilho do menu, `destructive` na confirmação, `outline` no Cancelar), `Badge` (`secondary` para Inativo), `Alert` (destrutivo na falha), `Table`, `Skeleton`. Reaproveita a `TelaTime` da #11 com uma prop `simulacao`.
+Novos: nenhum.
+
+### Mocks
+`src/lib/mocks/time.ts` simula o time do Estúdio Paineira: Bruno Carvalho (gestor, você), Ana Beatriz Lopes, Renata Okabe e Laís Fontoura ativas, o convite pendente de Tiago Ramos e Caio Mendes inativo desde 14/10. Também tem uma variação com Ana inativa desde 28/11. O `SituacaoMembro` ganhou `"inativo"` e o `Membro` ganhou `desativadoEm`, em `src/lib/types/time.ts`.
+
+O /fsf:dev troca o mock por dados reais e apaga quatro coisas:
+- o mock em `src/lib/mocks/time.ts`;
+- o `?estado=` de `src/app/(app)/time/page.tsx`;
+- a prop `simulacao` da `TelaTime`, que vira server actions de desativar e reativar;
+- a leitura de `?estado=desativado` no `form-entrar.tsx`.
+
+O `listarTime` passa a devolver também as pessoas inativas, com a data da desativação. A action `entrar` passa a devolver um motivo `desativado`.
+
+**Para a spec técnica decidir:** hoje a action `entrar` responde "E-mail ou senha incorretos" para quem está inativo, para não revelar quem tem conta (#10). O AC-13.1 pede a mensagem de acesso desativado. A proposta do protótipo é mostrar "Acesso desativado" só depois de a senha conferir. Assim, quem não sabe a senha continua sem descobrir se a conta existe.
+
+### Autocrítica visual
+O `/entrar` foi capturado pelo `capturas.mjs` (`.fsf/capturas/13-rodada-1`). O `/time` exige sessão, e o script sobe o app sem login. Por isso foi conferido no navegador do app, com o build local, o banco em memória e o gestor de teste do `playwright.config.ts`, em desktop e celular, nas duas rodadas.
+- **Preciso, no celular:** o e-mail quebrava no meio da palavra (`break-all`, que já vinha da #11). Com a coluna nova de ações, ficou pior → agora quebra antes do `@` e só quebra o domínio se ele não couber.
+- **Sereno:** a linha de status vazia abria um espaço acima da tabela → some quando está vazia (`empty:hidden`).
+- **Direto:** uma ação principal por tela continua sendo Enviar convite. Desativar e reativar ficam no menu da linha, e a confirmação destrutiva só aparece no diálogo.
+- **G3, sugestão de revisão do DS:** o fundo do `Dialog` do shadcn tem `backdrop-blur`. Ficou como está, porque é o componente do DS aprovado e o protótipo não diverge dele.
+- G1, G2, G4 a G17 não aparecem: sem card novo, sem KPI e com textos que dizem o fato e o próximo passo.
 
 ## Técnica
 
