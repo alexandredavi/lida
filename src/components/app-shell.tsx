@@ -11,6 +11,7 @@ import type { Pessoa } from "@/lib/types/acesso";
 const NAVEGACAO = [
   { href: "/inicio", rotulo: "Início" },
   { href: "/clientes", rotulo: "Clientes" },
+  { href: "/projetos", rotulo: "Projetos" },
   { href: "/time", rotulo: "Time" },
 ];
 

@@ -39,22 +39,12 @@ export function contarProjetos(quantidade: number): string {
   return quantidade === 1 ? "1 projeto" : `${quantidade} projetos`;
 }
 
+// Só a simulação ordena no navegador; com dados reais a ordem vem do banco.
 export function ordenarPorNome<T extends { nome: string }>(lista: T[]): T[] {
   return [...lista].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
-// O nome como foi digitado, sem as pontas e com os espaços internos colapsados (o mesmo do cliente na #14).
-export function limparNome(nome: string): string {
-  return nome.trim().replace(/\s+/g, " ");
-}
-
-const formatoData = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo" });
-
-export function hoje(): string {
-  return formatoData.format(new Date());
-}
-
 // Na simulação, os links levam o ?estado=padrao junto, para a próxima tela também abrir sem login.
-export function linkDaSimulacao(caminho: string, simulacao: boolean): string {
-  return simulacao ? `${caminho}?estado=padrao` : caminho;
+export function linkDaSimulacao(caminho: string, simulado: boolean): string {
+  return simulado ? `${caminho}?estado=padrao` : caminho;
 }

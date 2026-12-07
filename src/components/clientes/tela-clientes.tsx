@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import { cadastrarCliente, type ResultadoCadastrarCliente } from "@/app/(app)/clientes/actions";
 import { Button } from "@/components/ui/button";
@@ -81,7 +82,7 @@ export function TelaClientes({
           <h2 id="lista-de-clientes" className="sr-only">
             Lista de clientes
           </h2>
-          <ListaClientes clientes={lista} />
+          <ListaClientes clientes={lista} simulado={simulado} />
         </section>
       )}
     </div>
@@ -140,7 +141,7 @@ function FormCliente({ primeiro, acao }: { primeiro: boolean; acao: Acao }) {
   );
 }
 
-function ListaClientes({ clientes }: { clientes: Cliente[] }) {
+function ListaClientes({ clientes, simulado }: { clientes: Cliente[]; simulado: boolean }) {
   return (
     <Table>
       <TableHeader>
@@ -152,7 +153,14 @@ function ListaClientes({ clientes }: { clientes: Cliente[] }) {
       <TableBody>
         {clientes.map((c) => (
           <TableRow key={c.id}>
-            <TableCell className="font-medium whitespace-normal">{c.nome}</TableCell>
+            <TableCell className="font-medium whitespace-normal">
+              <Link
+                href={`/clientes/${encodeURIComponent(c.id)}${simulado ? "?estado=padrao" : ""}`}
+                className="underline-offset-4 hover:underline"
+              >
+                {c.nome}
+              </Link>
+            </TableCell>
             <TableCell className="text-right font-mono tabular-nums text-muted-foreground">{c.cadastradoEm}</TableCell>
           </TableRow>
         ))}

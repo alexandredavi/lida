@@ -2,7 +2,7 @@
 issue: 15
 epic: 5
 slug: cadastrar-projeto
-status: spec
+status: dev
 ---
 
 # #15 — Cadastrar projeto de um cliente
@@ -189,6 +189,13 @@ O índice único `(cliente_id, nome_chave)` também serve a leitura dos projetos
 - Sem "Ajuste de teste para a spec técnica" no Design: nenhum teste de aceite existente muda; o `e2e/14-cadastrar-cliente.spec.ts` continua valendo com o nome do cliente virando link (as asserções olham a linha com o texto).
 - A #14 já está mergeada, então o dev da #15 mexe em `app-shell.tsx` e na tela de clientes sem conflito.
 - Um padrão novo em `docs/arquitetura.md`: nome único dentro do pai (chave composta), agora com o pai opcional (`NULLS NOT DISTINCT`).
+
+### Notas de implementação
+
+- As telas recebem `projetos: Projeto[]` achatado (com `clienteId`, `null` no interno) e `podeCadastrar`, em vez de `projetosIniciais`/`simulacao`; a prop da simulação passou a se chamar `simulado`, como em `TelaClientes`.
+- `ordenarPorNome` ficou em `comum.tsx`, só para a simulação reordenar em memória; `limparNome` e `hoje` saíram (a simulação usa `normalizarNomeProjeto` e `dataCompleta`).
+- A frase de sucesso e o erro ficam dentro do próprio formulário (`useActionState`), e o erro `cliente-inexistente` aparece junto do campo Cliente.
+- O link do nome do cliente em `/clientes` leva `?estado=padrao` na simulação.
 
 ### Alterações depois da aprovação
 

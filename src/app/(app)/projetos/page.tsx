@@ -1,18 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { AvisoErroDaPagina } from "@/components/aviso-erro-da-pagina";
+import { ordenarPorNome } from "@/components/projetos/comum";
 import { ProjetosCarregando, TelaProjetos } from "@/components/projetos/tela-projetos";
 import { buttonVariants } from "@/components/ui/button";
+import { getDb } from "@/db";
+import { listarClientesComProjetos } from "@/lib/domain/projetos";
+import { dataCompleta } from "@/lib/formato";
 import { CLIENTES_SIMULADOS } from "@/lib/mocks/clientes";
 import { PROJETOS_SIMULADOS } from "@/lib/mocks/projetos";
 import { prototipoSemLoginPermitido } from "@/lib/prototipo";
+import { obterPessoaAtual } from "@/lib/sessao";
+import type { Cliente } from "@/lib/types/cliente";
+import type { Projeto } from "@/lib/types/projeto";
 
 export const metadata: Metadata = { title: "Projetos · Lida" };
 
-// Protótipo da #15: só mocks. Até o /fsf:dev ligar ao banco, a página não existe em produção
-// (lá o time já usa o Lida de verdade e não pode ver projetos simulados).
 export default function ProjetosPage({ searchParams }: PageProps<"/projetos">) {
   return (
     <Suspense fallback={<ProjetosCarregando />}>
@@ -21,28 +26,47 @@ export default function ProjetosPage({ searchParams }: PageProps<"/projetos">) {
   );
 }
 
+const ESTADOS_SIMULADOS = ["padrao", "vazio", "sem-clientes", "carregando", "erro"];
+
 async function Conteudo({ searchParams }: Pick<PageProps<"/projetos">, "searchParams">) {
-  if (!prototipoSemLoginPermitido()) notFound();
+  await connection();
   const { estado } = await searchParams;
-  if (estado === "carregando") return <ProjetosCarregando />;
-  if (estado === "erro") {
+
+  // Simulação do protótipo: só com ?estado= conhecido e fora da produção. Nunca toca o banco.
+  if (typeof estado === "string" && ESTADOS_SIMULADOS.includes(estado) && prototipoSemLoginPermitido()) {
+    if (estado === "carregando") return <ProjetosCarregando />;
+    if (estado === "erro") {
+      return (
+        <AvisoErroDaPagina>
+          <Link href="/projetos?estado=padrao" className={buttonVariants({ variant: "outline", size: "sm" })}>
+            Tentar de novo
+          </Link>
+        </AvisoErroDaPagina>
+      );
+    }
+    // vazio: há clientes, mas nenhum projeto. sem-clientes: nem clientes há, então só dá para cadastrar projeto interno.
+    const semClientes = estado === "sem-clientes";
+    const vazio = estado === "vazio" || semClientes;
     return (
-      <AvisoErroDaPagina>
-        <Link href="/projetos?estado=padrao" className={buttonVariants({ variant: "outline", size: "sm" })}>
-          Tentar de novo
-        </Link>
-      </AvisoErroDaPagina>
+      <TelaProjetos
+        key={estado}
+        clientes={semClientes ? [] : ordenarPorNome(CLIENTES_SIMULADOS)}
+        projetos={vazio ? [] : ordenarPorNome(PROJETOS_SIMULADOS)}
+        podeCadastrar
+        simulado
+      />
     );
   }
-  // vazio: há clientes, mas nenhum projeto. sem-clientes: nem clientes há, então só dá para cadastrar projeto interno.
-  const semClientes = estado === "sem-clientes";
-  const vazio = estado === "vazio" || semClientes;
-  return (
-    <TelaProjetos
-      key={typeof estado === "string" ? estado : "padrao"}
-      clientes={semClientes ? [] : CLIENTES_SIMULADOS}
-      projetosIniciais={vazio ? [] : PROJETOS_SIMULADOS}
-      simulacao
-    />
-  );
+
+  const pessoa = await obterPessoaAtual();
+  if (!pessoa) throw new Error("Sessão ausente: o layout deveria ter redirecionado para /entrar.");
+  const { clientes: doBanco, internos } = await listarClientesComProjetos(await getDb());
+  const clientes: Cliente[] = doBanco.map((c) => ({ id: c.id, nome: c.nome, cadastradoEm: dataCompleta(c.createdAt) }));
+  const projetos: Projeto[] = [
+    ...doBanco.flatMap((c) =>
+      c.projetos.map((p) => ({ id: p.id, clienteId: c.id, nome: p.nome, cadastradoEm: dataCompleta(p.createdAt) })),
+    ),
+    ...internos.map((p) => ({ id: p.id, clienteId: null, nome: p.nome, cadastradoEm: dataCompleta(p.createdAt) })),
+  ];
+  return <TelaProjetos clientes={clientes} projetos={projetos} podeCadastrar={pessoa.papel === "gestor"} />;
 }

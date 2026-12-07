@@ -106,6 +106,23 @@ export const cliente = pgTable(
   ],
 );
 
+// #15 — Projeto: pertence a um cliente ou, com `clienteId` nulo, é um projeto interno. `nomeChave` segue a do
+// cliente; a unicidade usa NULLS NOT DISTINCT para o projeto interno também não repetir nome.
+export const projeto = pgTable(
+  "projeto",
+  {
+    id: text("id").primaryKey(),
+    clienteId: text("cliente_id").references(() => cliente.id),
+    nome: text("nome").notNull(),
+    nomeChave: text("nome_chave").notNull(),
+    createdAt: criadoEm(),
+  },
+  (t) => [
+    unique("projeto_cliente_nome_chave_unique").on(t.clienteId, t.nomeChave).nullsNotDistinct(),
+    check("projeto_nome_chave_check", sql`${t.nomeChave} <> ''`),
+  ],
+);
+
 export const verification = pgTable("verification", {
   id: text("id").primaryKey(),
   identifier: text("identifier").notNull(),
