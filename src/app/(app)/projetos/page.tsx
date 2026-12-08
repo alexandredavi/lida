@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { AvisoErroDaPagina } from "@/components/aviso-erro-da-pagina";
 import { ordenarPorNome } from "@/components/projetos/comum";
+import { lerFiltro } from "@/components/projetos/simulacao";
 import { ProjetosCarregando, TelaProjetos } from "@/components/projetos/tela-projetos";
 import { buttonVariants } from "@/components/ui/button";
 import { getDb } from "@/db";
@@ -30,7 +31,7 @@ const ESTADOS_SIMULADOS = ["padrao", "vazio", "sem-clientes", "carregando", "err
 
 async function Conteudo({ searchParams }: Pick<PageProps<"/projetos">, "searchParams">) {
   await connection();
-  const { estado } = await searchParams;
+  const { estado, filtro } = await searchParams;
 
   // Simulação do protótipo: só com ?estado= conhecido e fora da produção. Nunca toca o banco.
   if (typeof estado === "string" && ESTADOS_SIMULADOS.includes(estado) && prototipoSemLoginPermitido()) {
@@ -49,11 +50,12 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/projetos">, "searchPa
     const vazio = estado === "vazio" || semClientes;
     return (
       <TelaProjetos
-        key={estado}
+        key={`${estado}-${lerFiltro(filtro)}`}
         clientes={semClientes ? [] : ordenarPorNome(CLIENTES_SIMULADOS)}
         projetos={vazio ? [] : ordenarPorNome(PROJETOS_SIMULADOS)}
         podeCadastrar
         simulado
+        filtroInicial={lerFiltro(filtro)}
       />
     );
   }

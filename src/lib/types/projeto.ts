@@ -7,4 +7,8 @@ export type Projeto = {
   nome: string;
   // dd/mm/aaaa, já no fuso de São Paulo.
   cadastradoEm: string;
+  // dd/mm/aaaa (#17). Arquivado some das escolhas de apontamento, mas segue nos relatórios de meses passados.
+  arquivadoEm?: string;
+  // true quando foi arquivado junto com o cliente (#17): desarquivar o cliente traz o projeto de volta.
+  arquivadoComCliente?: boolean;
 };

@@ -3,31 +3,46 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { cadastrarCliente, type ResultadoCadastrarCliente } from "@/app/(app)/clientes/actions";
+import { avisoDoCliente, ConfirmarArquivarCliente, MenuDaLinha } from "@/components/projetos/arquivo";
+import { arquivarCliente, desarquivarCliente, estaAtivo, type Filtro, hoje, juntarNomes } from "@/components/projetos/simulacao";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { chaveNomeCliente, normalizarNomeCliente } from "@/lib/domain/clientes";
 import { dataCompleta } from "@/lib/formato";
 import type { Cliente } from "@/lib/types/cliente";
+import type { Projeto } from "@/lib/types/projeto";
 
 type Acao = (anterior: ResultadoCadastrarCliente | null, formData: FormData) => Promise<ResultadoCadastrarCliente>;
 
-// `simulado` (só com ?estado= fora da produção): o cadastro é em memória e não toca o banco.
-// Sem ele, o cadastro é a server action e a lista vem do servidor.
+// `simulado` (só com ?estado= fora da produção): o cadastro, o arquivo (#17) e as abas Ativos/Arquivados são em
+// memória e não tocam o banco. Sem ele, o cadastro é a server action e a lista vem do servidor.
 export function TelaClientes({
   clientes,
   podeCadastrar,
   simulado = false,
+  projetos = [],
+  filtroInicial = "ativos",
 }: {
   clientes: Cliente[];
   podeCadastrar: boolean;
   simulado?: boolean;
+  // Só na simulação: os projetos, para arquivar junto com o cliente (AC-17.2).
+  projetos?: Projeto[];
+  filtroInicial?: Filtro;
 }) {
   const [simulados, setSimulados] = useState(clientes);
-  const lista = simulado ? simulados : clientes;
+  const [projetosSimulados, setProjetosSimulados] = useState(projetos);
+  const [alvo, setAlvo] = useState<Cliente | null>(null);
+  const [aviso, setAviso] = useState("");
+  const todos = simulado ? simulados : clientes;
+  const lista = todos.filter(estaAtivo);
+  const arquivados = todos.filter((c) => !estaAtivo(c));
   const vazio = lista.length === 0;
+  const comAbas = simulado && todos.length > 0;
 
   const simularCadastro: Acao = async (_anterior, formData) => {
     const nome = normalizarNomeCliente(String(formData.get("nome") ?? ""));
@@ -45,22 +60,62 @@ export function TelaClientes({
     return { ok: true, nome };
   };
 
+  function confirmarArquivar() {
+    if (!alvo) return;
+    const r = arquivarCliente(simulados, projetosSimulados, alvo.id, hoje());
+    setSimulados(r.clientes);
+    setProjetosSimulados(r.projetos);
+    setAviso(avisoDoCliente("arquivado", alvo.nome, r.levados));
+    setAlvo(null);
+  }
+
+  function desarquivar(cliente: Cliente) {
+    const r = desarquivarCliente(simulados, projetosSimulados, cliente.id);
+    setSimulados(r.clientes);
+    setProjetosSimulados(r.projetos);
+    setAviso(avisoDoCliente("desarquivado", cliente.nome, r.trazidos));
+  }
+
+  const listaAtivos = vazio ? null : (
+    <section aria-labelledby="lista-de-clientes" className="flex flex-col gap-4">
+      <h2 id="lista-de-clientes" className="sr-only">
+        Lista de clientes
+      </h2>
+      <ListaClientes
+        clientes={lista}
+        simulado={simulado}
+        aoArquivar={(c) => {
+          setAviso("");
+          setAlvo(c);
+        }}
+      />
+    </section>
+  );
+
   return (
     <div className="flex max-w-3xl flex-col gap-8">
       <div className="flex flex-col gap-1">
         <h1 className="font-heading text-3xl font-semibold tracking-tight">Clientes</h1>
         <p className="text-sm text-muted-foreground">
           {vazio ? (
-            "Nenhum cliente cadastrado"
+            arquivados.length > 0 ? "Nenhum cliente ativo" : "Nenhum cliente cadastrado"
           ) : (
             <>
               <span className="tabular-nums">{lista.length}</span> {lista.length === 1 ? "cliente" : "clientes"}
+              {simulado && " ativos"}
+            </>
+          )}
+          {simulado && arquivados.length > 0 && (
+            <>
+              {" · "}
+              <span className="tabular-nums">{arquivados.length}</span>{" "}
+              {arquivados.length === 1 ? "arquivado" : "arquivados"}
             </>
           )}
         </p>
       </div>
 
-      {vazio ? (
+      {todos.length === 0 ? (
         <section aria-labelledby="sem-clientes" className="flex flex-col gap-1">
           <h2 id="sem-clientes" className="font-heading text-xl font-medium">
             Ainda não há clientes
@@ -75,15 +130,44 @@ export function TelaClientes({
       ) : null}
 
       {/* O formulário fica no mesmo lugar da árvore ao passar de vazio para lista: a frase de sucesso sobrevive. */}
-      {podeCadastrar ? <FormCliente primeiro={vazio} acao={simulado ? simularCadastro : cadastrarCliente} /> : null}
+      {podeCadastrar ? (
+        <FormCliente primeiro={todos.length === 0} acao={simulado ? simularCadastro : cadastrarCliente} />
+      ) : null}
 
-      {vazio ? null : (
-        <section aria-labelledby="lista-de-clientes" className="flex flex-col gap-4">
-          <h2 id="lista-de-clientes" className="sr-only">
-            Lista de clientes
-          </h2>
-          <ListaClientes clientes={lista} simulado={simulado} />
-        </section>
+      {simulado && (
+        <p role="status" className="text-sm empty:hidden">
+          {aviso}
+        </p>
+      )}
+
+      {comAbas ? (
+        <Tabs defaultValue={filtroInicial}>
+          <TabsList aria-label="Filtrar clientes">
+            <TabsTrigger value="ativos">
+              Ativos <span className="tabular-nums text-muted-foreground">{lista.length}</span>
+            </TabsTrigger>
+            <TabsTrigger value="arquivados">
+              Arquivados <span className="tabular-nums text-muted-foreground">{arquivados.length}</span>
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="ativos" className="pt-2">
+            {listaAtivos ?? <p className="text-sm text-muted-foreground">Todos os clientes estão arquivados.</p>}
+          </TabsContent>
+          <TabsContent value="arquivados" className="pt-2">
+            <ListaArquivados clientes={arquivados} projetos={projetosSimulados} aoDesarquivar={desarquivar} />
+          </TabsContent>
+        </Tabs>
+      ) : (
+        listaAtivos
+      )}
+
+      {simulado && (
+        <ConfirmarArquivarCliente
+          cliente={alvo}
+          projetosAtivos={projetosSimulados.filter((p) => p.clienteId === alvo?.id && estaAtivo(p))}
+          onConfirmar={confirmarArquivar}
+          onFechar={() => setAlvo(null)}
+        />
       )}
     </div>
   );
@@ -141,13 +225,26 @@ function FormCliente({ primeiro, acao }: { primeiro: boolean; acao: Acao }) {
   );
 }
 
-function ListaClientes({ clientes, simulado }: { clientes: Cliente[]; simulado: boolean }) {
+function ListaClientes({
+  clientes,
+  simulado,
+  aoArquivar,
+}: {
+  clientes: Cliente[];
+  simulado: boolean;
+  aoArquivar: (c: Cliente) => void;
+}) {
   return (
     <Table>
       <TableHeader>
         <TableRow>
           <TableHead>Cliente</TableHead>
           <TableHead className="text-right">Cadastrado em</TableHead>
+          {simulado && (
+            <TableHead className="w-10">
+              <span className="sr-only">Ações</span>
+            </TableHead>
+          )}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -162,8 +259,77 @@ function ListaClientes({ clientes, simulado }: { clientes: Cliente[]; simulado: 
               </Link>
             </TableCell>
             <TableCell className="text-right font-mono tabular-nums text-muted-foreground">{c.cadastradoEm}</TableCell>
+            {simulado && (
+              <TableCell className="text-right">
+                <MenuDaLinha nome={c.nome} acoes={[{ texto: "Arquivar cliente", aoEscolher: () => aoArquivar(c) }]} />
+              </TableCell>
+            )}
           </TableRow>
         ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+// AC-17.2 e AC-17.3: o filtro de arquivados mostra o cliente e os projetos que foram arquivados com ele.
+function ListaArquivados({
+  clientes,
+  projetos,
+  aoDesarquivar,
+}: {
+  clientes: Cliente[];
+  projetos: Projeto[];
+  aoDesarquivar: (c: Cliente) => void;
+}) {
+  if (clientes.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Nenhum cliente arquivado. Arquive um cliente quando o contrato acabar: ele e os projetos dele saem das listas e
+        o histórico fica.
+      </p>
+    );
+  }
+  return (
+    <Table aria-label="Clientes arquivados">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Cliente</TableHead>
+          <TableHead className="hidden w-28 text-right sm:table-cell">Arquivado em</TableHead>
+          <TableHead className="w-28">
+            <span className="sr-only">Ações</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {clientes.map((c) => {
+          const junto = projetos.filter((p) => p.clienteId === c.id && p.arquivadoComCliente).map((p) => p.nome);
+          return (
+            <TableRow key={c.id}>
+              <TableCell className="whitespace-normal">
+                <Link
+                  href={`/clientes/${encodeURIComponent(c.id)}?estado=padrao`}
+                  className="font-medium underline-offset-4 hover:underline"
+                >
+                  {c.nome}
+                </Link>
+                <p className="text-xs text-muted-foreground">
+                  {junto.length === 0 ? "Sem projetos ativos ao arquivar" : `Arquivado com ${juntarNomes(junto)}`}
+                </p>
+                <p className="text-xs text-muted-foreground sm:hidden">
+                  em <span className="font-mono tabular-nums">{c.arquivadoEm}</span>
+                </p>
+              </TableCell>
+              <TableCell className="hidden text-right font-mono tabular-nums text-muted-foreground sm:table-cell">
+                {c.arquivadoEm}
+              </TableCell>
+              <TableCell className="text-right">
+                <Button variant="outline" size="sm" onClick={() => aoDesarquivar(c)} aria-label={`Desarquivar ${c.nome}`}>
+                  Desarquivar
+                </Button>
+              </TableCell>
+            </TableRow>
+          );
+        })}
       </TableBody>
     </Table>
   );

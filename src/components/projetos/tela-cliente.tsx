@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { cadastrarProjeto, type ResultadoCadastrarProjeto } from "@/app/(app)/projetos/actions";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,14 +13,16 @@ import { chaveNomeProjeto, normalizarNomeProjeto } from "@/lib/domain/projetos";
 import { dataCompleta } from "@/lib/formato";
 import type { Cliente } from "@/lib/types/cliente";
 import type { Projeto } from "@/lib/types/projeto";
+import { avisoDoCliente, ConfirmarArquivarCliente } from "./arquivo";
 import { contarProjetos, linkDaSimulacao, ordenarPorNome, TabelaCarregando, TabelaProjetos } from "./comum";
+import { arquivarCliente, desarquivarCliente, estaAtivo, hoje } from "./simulacao";
 
 type Acao = (anterior: ResultadoCadastrarProjeto | null, formData: FormData) => Promise<ResultadoCadastrarProjeto>;
 
 // A página de um cliente, com os projetos dele (#15). O cliente é a própria página, então o formulário não o pede.
-// `simulado` (só com ?estado= fora da produção): o cadastro é em memória e não toca o banco.
+// `simulado` (só com ?estado= fora da produção): o cadastro e o arquivo (#17) são em memória e não tocam o banco.
 export function TelaCliente({
-  cliente,
+  cliente: clienteDaPagina,
   projetos,
   podeCadastrar,
   simulado = false,
@@ -28,8 +32,16 @@ export function TelaCliente({
   podeCadastrar: boolean;
   simulado?: boolean;
 }) {
+  const [clienteSimulado, setClienteSimulado] = useState(clienteDaPagina);
   const [simulados, setSimulados] = useState(projetos);
-  const lista = simulado ? simulados : projetos;
+  const [pedindoArquivar, setPedindoArquivar] = useState(false);
+  const [aviso, setAviso] = useState("");
+  const cliente = simulado ? clienteSimulado : clienteDaPagina;
+  const todos = simulado ? simulados : projetos;
+  const arquivado = Boolean(cliente.arquivadoEm);
+  // Cliente arquivado: a lista mostra os projetos que foram arquivados com ele. Ativo: só os projetos ativos.
+  const lista = arquivado ? todos.filter((p) => p.arquivadoComCliente) : todos.filter(estaAtivo);
+  const arquivadosAntes = arquivado ? [] : todos.filter((p) => !estaAtivo(p));
   const vazio = lista.length === 0;
 
   const simularCadastro: Acao = async (_anterior, formData) => {
@@ -48,30 +60,83 @@ export function TelaCliente({
     return { ok: true, nome, clienteNome: cliente.nome };
   };
 
+  function confirmarArquivar() {
+    const r = arquivarCliente([clienteSimulado], simulados, cliente.id, hoje());
+    setClienteSimulado(r.clientes[0]);
+    setSimulados(r.projetos);
+    setAviso(avisoDoCliente("arquivado", cliente.nome, r.levados));
+    setPedindoArquivar(false);
+  }
+
+  function desarquivar() {
+    const r = desarquivarCliente([clienteSimulado], simulados, cliente.id);
+    setClienteSimulado(r.clientes[0]);
+    setSimulados(r.projetos);
+    setAviso(avisoDoCliente("desarquivado", cliente.nome, r.trazidos));
+  }
+
   return (
     <div className="flex max-w-3xl flex-col gap-8">
-      <div className="flex flex-col gap-1">
-        <nav aria-label="Caminho">
-          <Link
-            href={linkDaSimulacao("/clientes", simulado)}
-            className="text-sm text-muted-foreground underline-offset-4 hover:underline"
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <nav aria-label="Caminho">
+            <Link
+              href={linkDaSimulacao("/clientes", simulado)}
+              className="text-sm text-muted-foreground underline-offset-4 hover:underline"
+            >
+              Clientes
+            </Link>
+          </nav>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="font-heading text-3xl font-semibold tracking-tight">{cliente.nome}</h1>
+            {arquivado && <Badge variant="secondary">Arquivado</Badge>}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Cliente desde <span className="font-mono tabular-nums">{cliente.cadastradoEm}</span> ·{" "}
+            <span className="tabular-nums">{vazio ? "nenhum projeto" : contarProjetos(lista.length)}</span>
+          </p>
+        </div>
+        {simulado && !arquivado && (
+          <Button
+            variant="outline"
+            onClick={() => {
+              setAviso("");
+              setPedindoArquivar(true);
+            }}
+            className="self-start sm:self-auto"
           >
-            Clientes
-          </Link>
-        </nav>
-        <h1 className="font-heading text-3xl font-semibold tracking-tight">{cliente.nome}</h1>
-        <p className="text-sm text-muted-foreground">
-          Cliente desde <span className="font-mono tabular-nums">{cliente.cadastradoEm}</span> ·{" "}
-          <span className="tabular-nums">{vazio ? "nenhum projeto" : contarProjetos(lista.length)}</span>
-        </p>
+            Arquivar cliente
+          </Button>
+        )}
       </div>
+
+      {simulado && (
+        <p role="status" className="text-sm empty:hidden">
+          {aviso}
+        </p>
+      )}
+
+      {arquivado && (
+        <Alert>
+          <AlertTitle>
+            Arquivado em <span className="font-mono tabular-nums">{cliente.arquivadoEm}</span>
+          </AlertTitle>
+          <AlertDescription className="flex flex-col items-start gap-3">
+            <p>
+              {cliente.nome} e os projetos dele não aparecem nas escolhas de apontamento. As horas de antes continuam
+              nos relatórios dos meses passados.
+            </p>
+            <Button onClick={desarquivar}>Desarquivar cliente</Button>
+          </AlertDescription>
+        </Alert>
+      )}
 
       <section aria-labelledby="projetos-do-cliente" className="flex flex-col gap-6">
         <div className="flex flex-col gap-1">
           <h2 id="projetos-do-cliente" className="font-heading text-xl font-medium">
-            {vazio ? `${cliente.nome} ainda não tem projetos` : "Projetos"}
+            {vazio ? `${cliente.nome} ainda não tem projetos` : arquivado ? "Projetos arquivados com o cliente" : "Projetos"}
           </h2>
-          {vazio && (
+          {vazio && !arquivado && (
             <p className="text-sm text-muted-foreground">
               {podeCadastrar
                 ? "Cadastre o primeiro projeto para o time poder apontar horas nele."
@@ -81,12 +146,40 @@ export function TelaCliente({
         </div>
 
         {/* O formulário fica no mesmo lugar da árvore ao passar de vazio para lista: a frase de sucesso sobrevive. */}
-        {podeCadastrar ? (
+        {podeCadastrar && !arquivado ? (
           <FormProjetoDoCliente clienteId={cliente.id} primeiro={vazio} acao={simulado ? simularCadastro : cadastrarProjeto} />
         ) : null}
 
-        {!vazio && <TabelaProjetos projetos={lista} rotulo={`Projetos de ${cliente.nome}`} />}
+        {!vazio && <TabelaProjetos projetos={lista} rotulo={`Projetos de ${cliente.nome}`} simulado={simulado} />}
+
+        {arquivadosAntes.length > 0 && (
+          <p className="text-sm text-muted-foreground">
+            Arquivados:{" "}
+            {arquivadosAntes.map((p, i) => (
+              <span key={p.id}>
+                {i > 0 && ", "}
+                <Link
+                  href={linkDaSimulacao(`/projetos/${encodeURIComponent(p.id)}`, true)}
+                  className="text-foreground underline underline-offset-4"
+                >
+                  {p.nome}
+                </Link>{" "}
+                em <span className="font-mono tabular-nums">{p.arquivadoEm}</span>
+              </span>
+            ))}
+            .
+          </p>
+        )}
       </section>
+
+      {simulado && (
+        <ConfirmarArquivarCliente
+          cliente={pedindoArquivar ? cliente : null}
+          projetosAtivos={todos.filter(estaAtivo)}
+          onConfirmar={confirmarArquivar}
+          onFechar={() => setPedindoArquivar(false)}
+        />
+      )}
     </div>
   );
 }
