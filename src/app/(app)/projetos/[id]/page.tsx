@@ -4,17 +4,21 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { AvisoErroDaPagina } from "@/components/aviso-erro-da-pagina";
+import { pessoasParaAlocar } from "@/components/projetos/simulacao";
 import { ProjetoCarregando, TelaProjeto } from "@/components/projetos/tela-projeto";
 import { buttonVariants } from "@/components/ui/button";
+import { getDb } from "@/db";
+import { listarPessoasParaAlocar, obterProjetoComPessoas } from "@/lib/domain/alocacoes";
+import { dataCompleta } from "@/lib/formato";
 import { ALOCACOES_SIMULADAS, TIME_SIMULADO } from "@/lib/mocks/alocacoes";
 import { CLIENTES_SIMULADOS } from "@/lib/mocks/clientes";
 import { PROJETOS_SIMULADOS } from "@/lib/mocks/projetos";
 import { prototipoSemLoginPermitido } from "@/lib/prototipo";
+import { obterPessoaAtual } from "@/lib/sessao";
+import type { OpcaoDePessoa, PessoaDoProjeto } from "@/lib/types/alocacao";
 
 export const metadata: Metadata = { title: "Projeto · Lida" };
 
-// Protótipo da #16 (alocar pessoas) e da #17 (arquivar): a página de um projeto. Só mocks; até o /fsf:dev ligar ao
-// banco, a página não existe em produção.
 export default function ProjetoPage({ params, searchParams }: PageProps<"/projetos/[id]">) {
   return (
     <Suspense fallback={<ProjetoCarregando />}>
@@ -23,35 +27,83 @@ export default function ProjetoPage({ params, searchParams }: PageProps<"/projet
   );
 }
 
+const ESTADOS_SIMULADOS = ["padrao", "vazio", "carregando", "erro"];
+
 async function Conteudo({ params, searchParams }: Pick<PageProps<"/projetos/[id]">, "params" | "searchParams">) {
   await connection();
-  if (!prototipoSemLoginPermitido()) notFound();
   const [{ id }, { estado }] = await Promise.all([params, searchParams]);
-  if (estado === "carregando") return <ProjetoCarregando />;
-  if (estado === "erro") {
+
+  // Simulação do protótipo: só com ?estado= conhecido e fora da produção. Nunca toca o banco.
+  if (typeof estado === "string" && ESTADOS_SIMULADOS.includes(estado) && prototipoSemLoginPermitido()) {
+    if (estado === "carregando") return <ProjetoCarregando />;
+    if (estado === "erro") {
+      return (
+        <AvisoErroDaPagina>
+          <Link
+            href={`/projetos/${encodeURIComponent(id)}?estado=padrao`}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            Tentar de novo
+          </Link>
+        </AvisoErroDaPagina>
+      );
+    }
+    const projeto = PROJETOS_SIMULADOS.find((p) => p.id === id);
+    if (!projeto) notFound();
+    const cliente = CLIENTES_SIMULADOS.find((c) => c.id === projeto.clienteId) ?? null;
+    // vazio: ninguém alocado ainda. No padrão, a Migração do ERP acadêmico também não tem ninguém.
+    const vazio = estado === "vazio";
+    const alocacoes = vazio ? [] : ALOCACOES_SIMULADAS.filter((a) => a.projetoId === id);
+    const pessoas: PessoaDoProjeto[] = alocacoes.flatMap((a) => {
+      const membro = TIME_SIMULADO.find((m) => m.id === a.pessoaId);
+      if (!membro) return [];
+      return [
+        { id: membro.id, nome: membro.nome, papel: membro.papel, ativo: membro.situacao === "ativo", alocadaEm: a.alocadoEm },
+      ];
+    });
+    const opcoes: OpcaoDePessoa[] = pessoasParaAlocar(TIME_SIMULADO, alocacoes).map((m) => ({
+      id: m.id,
+      nome: m.nome,
+      papel: m.papel,
+    }));
     return (
-      <AvisoErroDaPagina>
-        <Link
-          href={`/projetos/${encodeURIComponent(id)}?estado=padrao`}
-          className={buttonVariants({ variant: "outline", size: "sm" })}
-        >
-          Tentar de novo
-        </Link>
-      </AvisoErroDaPagina>
+      <TelaProjeto
+        key={`${id}-${vazio ? "vazio" : "padrao"}`}
+        projeto={projeto}
+        cliente={cliente}
+        pessoas={pessoas.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))}
+        opcoes={opcoes}
+        podeAlocar
+        simulado
+      />
     );
   }
-  const projeto = PROJETOS_SIMULADOS.find((p) => p.id === id);
-  if (!projeto) notFound();
-  const cliente = CLIENTES_SIMULADOS.find((c) => c.id === projeto.clienteId) ?? null;
-  // vazio: ninguém alocado ainda. No padrão, a Migração do ERP acadêmico também não tem ninguém.
-  const vazio = estado === "vazio";
+
+  const pessoa = await obterPessoaAtual();
+  if (!pessoa) throw new Error("Sessão ausente: o layout deveria ter redirecionado para /entrar.");
+  const db = await getDb();
+  const dados = await obterProjetoComPessoas(db, id);
+  if (!dados) notFound();
+  const podeAlocar = pessoa.papel === "gestor";
+  const opcoes = podeAlocar ? await listarPessoasParaAlocar(db, id) : [];
   return (
     <TelaProjeto
-      key={`${id}-${vazio ? "vazio" : "padrao"}`}
-      projeto={projeto}
-      cliente={cliente}
-      time={TIME_SIMULADO}
-      alocacoes={vazio ? [] : ALOCACOES_SIMULADAS.filter((a) => a.projetoId === id)}
+      projeto={{
+        id: dados.projeto.id,
+        clienteId: dados.projeto.clienteId,
+        nome: dados.projeto.nome,
+        cadastradoEm: dataCompleta(dados.projeto.createdAt),
+      }}
+      cliente={dados.projeto.clienteId ? { id: dados.projeto.clienteId, nome: dados.projeto.clienteNome ?? "" } : null}
+      pessoas={dados.pessoas.map((p) => ({
+        id: p.id,
+        nome: p.nome,
+        papel: p.papel,
+        ativo: p.ativo,
+        alocadaEm: dataCompleta(p.alocadaEm),
+      }))}
+      opcoes={opcoes}
+      podeAlocar={podeAlocar}
     />
   );
 }

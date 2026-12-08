@@ -5,7 +5,7 @@ import type { Projeto } from "@/lib/types/projeto";
 
 // Peças das telas de projeto (#15): a tabela de projetos de um cliente e as regras do cadastro em memória.
 
-// Na simulação, o nome leva à página do projeto (#16), que ainda não existe com dados reais.
+// O nome leva à página do projeto (#16).
 export function TabelaProjetos({
   projetos,
   rotulo,
@@ -27,16 +27,12 @@ export function TabelaProjetos({
         {projetos.map((p) => (
           <TableRow key={p.id}>
             <TableCell className="font-medium whitespace-normal">
-              {simulado ? (
-                <Link
-                  href={linkDaSimulacao(`/projetos/${encodeURIComponent(p.id)}`, true)}
-                  className="underline-offset-4 hover:underline"
-                >
-                  {p.nome}
-                </Link>
-              ) : (
-                p.nome
-              )}
+              <Link
+                href={linkDaSimulacao(`/projetos/${encodeURIComponent(p.id)}`, simulado)}
+                className="underline-offset-4 hover:underline"
+              >
+                {p.nome}
+              </Link>
             </TableCell>
             <TableCell className="text-right font-mono tabular-nums text-muted-foreground">{p.cadastradoEm}</TableCell>
           </TableRow>
