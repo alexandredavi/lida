@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { type ReactNode, useActionState, useState } from "react";
 import { cadastrarProjeto, type ResultadoCadastrarProjeto } from "@/app/(app)/projetos/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,42 +9,51 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { chaveNomeProjeto, normalizarNomeProjeto } from "@/lib/domain/projetos";
-import { dataCompleta } from "@/lib/formato";
 import type { Cliente } from "@/lib/types/cliente";
 import type { Projeto } from "@/lib/types/projeto";
+import { MenuDaLinha } from "./arquivo";
 import { contarProjetos, linkDaSimulacao, ordenarPorNome, TabelaCarregando } from "./comum";
+import { arquivarProjeto, desarquivarProjeto, estaAtivo, type Filtro, hoje, idSimulado } from "./simulacao";
 
 type Acao = (anterior: ResultadoCadastrarProjeto | null, formData: FormData) => Promise<ResultadoCadastrarProjeto>;
 
 // `clientes` e `projetos` já chegam em ordem alfabética (do banco). `simulado` (só com ?estado= fora da
-// produção): o cadastro é em memória e não toca o banco.
+// produção): o cadastro, o arquivo (#17) e as abas Ativos/Arquivados são em memória e não tocam o banco.
 export function TelaProjetos({
   clientes,
   projetos: projetosDaPagina,
   podeCadastrar,
   simulado = false,
+  filtroInicial = "ativos",
 }: {
   clientes: Cliente[];
   projetos: Projeto[];
   podeCadastrar: boolean;
   simulado?: boolean;
+  filtroInicial?: Filtro;
 }) {
   const [simulados, setSimulados] = useState(projetosDaPagina);
-  const projetos = simulado ? simulados : projetosDaPagina;
+  const [aviso, setAviso] = useState("");
+  const todos = simulado ? simulados : projetosDaPagina;
+  // #17: arquivados saem da lista principal e das escolhas do cadastro. Com dados reais ainda não há arquivados.
+  const projetos = todos.filter(estaAtivo);
+  const arquivados = todos.filter((p) => !estaAtivo(p));
+  const clientesAtivos = clientes.filter(estaAtivo);
 
   const vazio = projetos.length === 0;
-  const semClientes = clientes.length === 0;
-  const clientesEmOrdem = clientes;
-  const comProjetos = clientesEmOrdem.filter((c) => projetos.some((p) => p.clienteId === c.id));
-  const semProjetos = clientesEmOrdem.filter((c) => !projetos.some((p) => p.clienteId === c.id));
+  const semClientes = clientesAtivos.length === 0;
+  const comProjetos = clientesAtivos.filter((c) => projetos.some((p) => p.clienteId === c.id));
+  const semProjetos = clientesAtivos.filter((c) => !projetos.some((p) => p.clienteId === c.id));
   const internos = projetos.filter((p) => p.clienteId === null);
+  const comAbas = simulado && todos.length > 0;
 
   const simularCadastro: Acao = async (_anterior, formData) => {
     const nome = normalizarNomeProjeto(String(formData.get("nome") ?? ""));
     if (!nome) return { ok: false, motivo: "validacao", erro: "Informe o nome do projeto." };
     const clienteId = String(formData.get("clienteId") ?? "") || null;
-    const dono = clientes.find((c) => c.id === clienteId) ?? null;
+    const dono = clientesAtivos.find((c) => c.id === clienteId) ?? null;
     const repetido = simulados.find(
       (p) => p.clienteId === (dono?.id ?? null) && chaveNomeProjeto(p.nome) === chaveNomeProjeto(nome),
     );
@@ -57,10 +66,52 @@ export function TelaProjetos({
           : `Já existe um projeto interno chamado ${repetido.nome}. Use outro nome.`,
       };
     }
-    const novo: Projeto = { id: `p-${Date.now()}`, clienteId: dono?.id ?? null, nome, cadastradoEm: dataCompleta(new Date()) };
+    const novo: Projeto = { id: idSimulado("p"), clienteId: dono?.id ?? null, nome, cadastradoEm: hoje() };
     setSimulados((atual) => ordenarPorNome([...atual, novo]));
     return { ok: true, nome, clienteNome: dono?.nome ?? null };
   };
+
+  function arquivar(projeto: Projeto) {
+    setSimulados((atual) => arquivarProjeto(atual, projeto.id, hoje()));
+    setAviso(`${projeto.nome} foi arquivado. Ele sai das escolhas de apontamento e continua nos relatórios.`);
+  }
+
+  function desarquivar(projeto: Projeto) {
+    setSimulados((atual) => desarquivarProjeto(atual, projeto.id));
+    setAviso(`${projeto.nome} voltou para os projetos ativos.`);
+  }
+
+  const listaAtivos = vazio ? null : (
+    <section aria-labelledby="projetos-por-cliente" className="flex flex-col gap-6">
+      <h2 id="projetos-por-cliente" className="sr-only">
+        Projetos por cliente
+      </h2>
+      <TabelaPorCliente
+        clientes={comProjetos}
+        projetos={projetos}
+        internos={internos}
+        simulado={simulado}
+        aoArquivar={arquivar}
+      />
+      {semProjetos.length > 0 && (
+        <p className="text-sm text-muted-foreground">
+          Ainda sem projetos:{" "}
+          {semProjetos.map((cliente, i) => (
+            <span key={cliente.id}>
+              {i > 0 && ", "}
+              <Link
+                href={linkDaSimulacao(`/clientes/${encodeURIComponent(cliente.id)}`, simulado)}
+                className="text-foreground underline underline-offset-4"
+              >
+                {cliente.nome}
+              </Link>
+            </span>
+          ))}
+          .
+        </p>
+      )}
+    </section>
+  );
 
   return (
     <div className="flex max-w-3xl flex-col gap-8">
@@ -68,14 +119,21 @@ export function TelaProjetos({
         <h1 className="font-heading text-3xl font-semibold tracking-tight">Projetos</h1>
         <p className="text-sm text-muted-foreground">
           {vazio ? (
-            "Nenhum projeto cadastrado"
+            arquivados.length > 0 ? "Nenhum projeto ativo" : "Nenhum projeto cadastrado"
           ) : (
             <ResumoDaContagem total={projetos.length} internos={internos.length} clientes={comProjetos.length} />
+          )}
+          {simulado && arquivados.length > 0 && (
+            <>
+              {" · "}
+              <span className="tabular-nums">{arquivados.length}</span>{" "}
+              {arquivados.length === 1 ? "arquivado" : "arquivados"}
+            </>
           )}
         </p>
       </div>
 
-      {vazio && (
+      {todos.length === 0 && (
         <div className="flex flex-col gap-1">
           <h2 className="font-heading text-xl font-medium">Ainda não há projetos</h2>
           <p className="text-sm text-muted-foreground">
@@ -91,8 +149,8 @@ export function TelaProjetos({
       {podeCadastrar && (
         <div className="flex flex-col gap-3">
           <FormProjeto
-            clientes={clientesEmOrdem}
-            primeiro={vazio}
+            clientes={clientesAtivos}
+            primeiro={todos.length === 0}
             acao={simulado ? simularCadastro : cadastrarProjeto}
           />
           {semClientes && (
@@ -110,94 +168,199 @@ export function TelaProjetos({
         </div>
       )}
 
-      {!vazio && (
-        <section aria-labelledby="projetos-por-cliente" className="flex flex-col gap-6">
-          <h2 id="projetos-por-cliente" className="sr-only">
-            Projetos por cliente
-          </h2>
-          {/* Um livro-caixa só: o cabeçalho das colunas uma vez e uma linha de seção por cliente. */}
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Projeto</TableHead>
-                <TableHead className="w-32 text-right">Cadastrado em</TableHead>
-              </TableRow>
-            </TableHeader>
-            {comProjetos.map((cliente) => {
-              const doCliente = projetos.filter((p) => p.clienteId === cliente.id);
-              return (
-                <TableBody key={cliente.id} aria-label={`Projetos de ${cliente.nome}`}>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead colSpan={2} scope="colgroup" className="h-auto pt-8 pb-2 whitespace-normal">
-                      <div className="flex items-baseline justify-between gap-4">
-                        <h3 className="font-heading text-xl font-medium">
-                          <Link
-                            href={linkDaSimulacao(`/clientes/${encodeURIComponent(cliente.id)}`, simulado)}
-                            className="underline-offset-4 hover:underline"
-                          >
-                            {cliente.nome}
-                          </Link>
-                        </h3>
-                        <span className="shrink-0 text-sm font-normal text-muted-foreground tabular-nums">
-                          {contarProjetos(doCliente.length)}
-                        </span>
-                      </div>
-                    </TableHead>
-                  </TableRow>
-                  {doCliente.map((p) => (
-                    <TableRow key={p.id}>
-                      <TableCell className="font-medium whitespace-normal">{p.nome}</TableCell>
-                      <TableCell className="text-right font-mono tabular-nums text-muted-foreground">
-                        {p.cadastradoEm}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              );
-            })}
-            {internos.length > 0 && (
-              <TableBody aria-label="Projetos internos">
-                <TableRow className="hover:bg-transparent">
-                  <TableHead colSpan={2} scope="colgroup" className="h-auto pt-8 pb-2 whitespace-normal">
-                    <div className="flex items-baseline justify-between gap-4">
-                      <h3 className="font-heading text-xl font-medium">Projetos internos</h3>
-                      <span className="shrink-0 text-sm font-normal text-muted-foreground tabular-nums">
-                        {contarProjetos(internos.length)}
-                      </span>
-                    </div>
-                  </TableHead>
-                </TableRow>
-                {internos.map((p) => (
-                  <TableRow key={p.id}>
-                    <TableCell className="font-medium whitespace-normal">{p.nome}</TableCell>
-                    <TableCell className="text-right font-mono tabular-nums text-muted-foreground">
-                      {p.cadastradoEm}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
+      {simulado && (
+        <p role="status" className="text-sm empty:hidden">
+          {aviso}
+        </p>
+      )}
+
+      {comAbas ? (
+        <Tabs defaultValue={filtroInicial}>
+          <TabsList aria-label="Filtrar projetos">
+            <TabsTrigger value="ativos">
+              Ativos <span className="tabular-nums text-muted-foreground">{projetos.length}</span>
+            </TabsTrigger>
+            <TabsTrigger value="arquivados">
+              Arquivados <span className="tabular-nums text-muted-foreground">{arquivados.length}</span>
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="ativos" className="pt-2">
+            {listaAtivos ?? (
+              <p className="text-sm text-muted-foreground">Todos os projetos estão arquivados.</p>
             )}
-          </Table>
-          {semProjetos.length > 0 && (
-            <p className="text-sm text-muted-foreground">
-              Ainda sem projetos:{" "}
-              {semProjetos.map((cliente, i) => (
-                <span key={cliente.id}>
-                  {i > 0 && ", "}
-                  <Link
-                    href={linkDaSimulacao(`/clientes/${encodeURIComponent(cliente.id)}`, simulado)}
-                    className="text-foreground underline underline-offset-4"
-                  >
-                    {cliente.nome}
-                  </Link>
-                </span>
-              ))}
-              .
-            </p>
-          )}
-        </section>
+          </TabsContent>
+          <TabsContent value="arquivados" className="pt-2">
+            <ListaArquivados projetos={arquivados} clientes={clientes} aoDesarquivar={desarquivar} />
+          </TabsContent>
+        </Tabs>
+      ) : (
+        listaAtivos
       )}
     </div>
+  );
+}
+
+// Um livro-caixa só: o cabeçalho das colunas uma vez e uma linha de seção por cliente. Na simulação, o nome leva à
+// página do projeto (#16) e cada linha tem o menu com "Arquivar projeto" (#17).
+function TabelaPorCliente({
+  clientes,
+  projetos,
+  internos,
+  simulado,
+  aoArquivar,
+}: {
+  clientes: Cliente[];
+  projetos: Projeto[];
+  internos: Projeto[];
+  simulado: boolean;
+  aoArquivar: (p: Projeto) => void;
+}) {
+  const colunas = simulado ? 3 : 2;
+  const secao = (id: string, titulo: ReactNode, lista: Projeto[], rotulo: string) => (
+    <TableBody key={id} aria-label={rotulo}>
+      <TableRow className="hover:bg-transparent">
+        <TableHead colSpan={colunas} scope="colgroup" className="h-auto pt-8 pb-2 whitespace-normal">
+          <div className="flex items-baseline justify-between gap-4">
+            <h3 className="font-heading text-xl font-medium">{titulo}</h3>
+            {/* Na simulação há a coluna do menu: a contagem fica alinhada com a coluna das datas. */}
+            <span
+              className={
+                simulado
+                  ? "mr-10 shrink-0 text-sm font-normal text-muted-foreground tabular-nums"
+                  : "shrink-0 text-sm font-normal text-muted-foreground tabular-nums"
+              }
+            >
+              {contarProjetos(lista.length)}
+            </span>
+          </div>
+        </TableHead>
+      </TableRow>
+      {lista.map((p) => (
+        <TableRow key={p.id}>
+          <TableCell className="font-medium whitespace-normal">
+            {simulado ? (
+              <Link href={linkDaSimulacao(`/projetos/${encodeURIComponent(p.id)}`, true)} className="underline-offset-4 hover:underline">
+                {p.nome}
+              </Link>
+            ) : (
+              p.nome
+            )}
+          </TableCell>
+          <TableCell className="text-right font-mono tabular-nums text-muted-foreground">{p.cadastradoEm}</TableCell>
+          {simulado && (
+            <TableCell className="text-right">
+              <MenuDaLinha nome={p.nome} acoes={[{ texto: "Arquivar projeto", aoEscolher: () => aoArquivar(p) }]} />
+            </TableCell>
+          )}
+        </TableRow>
+      ))}
+    </TableBody>
+  );
+
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Projeto</TableHead>
+          <TableHead className="w-32 text-right">Cadastrado em</TableHead>
+          {simulado && (
+            <TableHead className="w-10">
+              <span className="sr-only">Ações</span>
+            </TableHead>
+          )}
+        </TableRow>
+      </TableHeader>
+      {clientes.map((cliente) =>
+        secao(
+          cliente.id,
+          <Link
+            href={linkDaSimulacao(`/clientes/${encodeURIComponent(cliente.id)}`, simulado)}
+            className="underline-offset-4 hover:underline"
+          >
+            {cliente.nome}
+          </Link>,
+          projetos.filter((p) => p.clienteId === cliente.id),
+          `Projetos de ${cliente.nome}`,
+        ),
+      )}
+      {internos.length > 0 && secao("internos", "Projetos internos", internos, "Projetos internos")}
+    </Table>
+  );
+}
+
+// AC-17.1 e AC-17.3: o filtro de arquivados, com o caminho de volta. Projeto arquivado com o cliente só volta
+// com ele, então a linha leva ao cliente em vez de desarquivar.
+function ListaArquivados({
+  projetos,
+  clientes,
+  aoDesarquivar,
+}: {
+  projetos: Projeto[];
+  clientes: Cliente[];
+  aoDesarquivar: (p: Projeto) => void;
+}) {
+  if (projetos.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Nenhum projeto arquivado. Arquive um projeto quando ele terminar: ele sai das escolhas de apontamento e o
+        histórico fica.
+      </p>
+    );
+  }
+  return (
+    <Table aria-label="Projetos arquivados">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Projeto</TableHead>
+          <TableHead className="hidden w-28 text-right sm:table-cell">Arquivado em</TableHead>
+          <TableHead className="w-28">
+            <span className="sr-only">Ações</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {ordenarPorNome(projetos).map((p) => {
+          const cliente = clientes.find((c) => c.id === p.clienteId) ?? null;
+          const comCliente = Boolean(cliente?.arquivadoEm);
+          return (
+            <TableRow key={p.id}>
+              <TableCell className="whitespace-normal">
+                <Link
+                  href={linkDaSimulacao(`/projetos/${encodeURIComponent(p.id)}`, true)}
+                  className="font-medium underline-offset-4 hover:underline"
+                >
+                  {p.nome}
+                </Link>
+                <p className="text-xs text-muted-foreground">
+                  {cliente ? cliente.nome : "Projeto interno"}
+                  {comCliente && " · arquivado com o cliente"}
+                </p>
+                <p className="text-xs text-muted-foreground sm:hidden">
+                  em <span className="font-mono tabular-nums">{p.arquivadoEm}</span>
+                </p>
+              </TableCell>
+              <TableCell className="hidden text-right font-mono tabular-nums text-muted-foreground sm:table-cell">
+                {p.arquivadoEm}
+              </TableCell>
+              <TableCell className="text-right">
+                {comCliente && cliente ? (
+                  <Link
+                    href={linkDaSimulacao(`/clientes/${encodeURIComponent(cliente.id)}`, true)}
+                    className="text-sm underline underline-offset-4"
+                  >
+                    Ver cliente
+                  </Link>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={() => aoDesarquivar(p)} aria-label={`Desarquivar ${p.nome}`}>
+                    Desarquivar
+                  </Button>
+                )}
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
   );
 }
 

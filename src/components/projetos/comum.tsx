@@ -1,10 +1,20 @@
+import Link from "next/link";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { Projeto } from "@/lib/types/projeto";
 
 // Peças das telas de projeto (#15): a tabela de projetos de um cliente e as regras do cadastro em memória.
 
-export function TabelaProjetos({ projetos, rotulo }: { projetos: Projeto[]; rotulo: string }) {
+// Na simulação, o nome leva à página do projeto (#16), que ainda não existe com dados reais.
+export function TabelaProjetos({
+  projetos,
+  rotulo,
+  simulado = false,
+}: {
+  projetos: Projeto[];
+  rotulo: string;
+  simulado?: boolean;
+}) {
   return (
     <Table aria-label={rotulo}>
       <TableHeader>
@@ -16,7 +26,18 @@ export function TabelaProjetos({ projetos, rotulo }: { projetos: Projeto[]; rotu
       <TableBody>
         {projetos.map((p) => (
           <TableRow key={p.id}>
-            <TableCell className="font-medium whitespace-normal">{p.nome}</TableCell>
+            <TableCell className="font-medium whitespace-normal">
+              {simulado ? (
+                <Link
+                  href={linkDaSimulacao(`/projetos/${encodeURIComponent(p.id)}`, true)}
+                  className="underline-offset-4 hover:underline"
+                >
+                  {p.nome}
+                </Link>
+              ) : (
+                p.nome
+              )}
+            </TableCell>
             <TableCell className="text-right font-mono tabular-nums text-muted-foreground">{p.cadastradoEm}</TableCell>
           </TableRow>
         ))}

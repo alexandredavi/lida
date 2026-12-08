@@ -4,4 +4,6 @@ export type Cliente = {
   nome: string;
   // dd/mm/aaaa, já no fuso de São Paulo.
   cadastradoEm: string;
+  // dd/mm/aaaa (#17). Arquivado sai das listas e das escolhas, mas segue nos relatórios de meses passados.
+  arquivadoEm?: string;
 };

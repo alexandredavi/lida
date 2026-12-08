@@ -8,7 +8,9 @@ import { buttonVariants } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { listarClientes } from "@/lib/domain/clientes";
 import { dataCompleta } from "@/lib/formato";
+import { lerFiltro } from "@/components/projetos/simulacao";
 import { CLIENTES_SIMULADOS } from "@/lib/mocks/clientes";
+import { PROJETOS_SIMULADOS } from "@/lib/mocks/projetos";
 import { prototipoSemLoginPermitido } from "@/lib/prototipo";
 import { obterPessoaAtual } from "@/lib/sessao";
 import type { Cliente } from "@/lib/types/cliente";
@@ -27,7 +29,7 @@ const ESTADOS_SIMULADOS = ["padrao", "vazio", "carregando", "erro"];
 
 async function Conteudo({ searchParams }: Pick<PageProps<"/clientes">, "searchParams">) {
   await connection();
-  const { estado } = await searchParams;
+  const { estado, filtro } = await searchParams;
 
   // Simulação do protótipo: só com ?estado= conhecido e fora da produção. Nunca toca o banco.
   if (typeof estado === "string" && ESTADOS_SIMULADOS.includes(estado) && prototipoSemLoginPermitido()) {
@@ -44,10 +46,12 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/clientes">, "searchPa
     const vazio = estado === "vazio";
     return (
       <TelaClientes
-        key={vazio ? "vazio" : "padrao"}
+        key={`${vazio ? "vazio" : "padrao"}-${lerFiltro(filtro)}`}
         clientes={vazio ? [] : CLIENTES_SIMULADOS}
+        projetos={vazio ? [] : PROJETOS_SIMULADOS}
         podeCadastrar
         simulado
+        filtroInicial={lerFiltro(filtro)}
       />
     );
   }
