@@ -2,8 +2,20 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
-import { cadastrarCliente, type ResultadoCadastrarCliente } from "@/app/(app)/clientes/actions";
-import { avisoDoCliente, ConfirmarArquivarCliente, MenuDaLinha } from "@/components/projetos/arquivo";
+import {
+  arquivarCliente as arquivarClienteNoServidor,
+  cadastrarCliente,
+  desarquivarCliente as desarquivarClienteNoServidor,
+  type ResultadoCadastrarCliente,
+} from "@/app/(app)/clientes/actions";
+import {
+  AvisoDeArquivo,
+  avisoDoCliente,
+  avisoDoClientePorContagem,
+  ConfirmarArquivarCliente,
+  MenuDaLinha,
+  useAcaoDeArquivo,
+} from "@/components/projetos/arquivo";
 import { arquivarCliente, desarquivarCliente, estaAtivo, type Filtro, hoje, juntarNomes } from "@/components/projetos/simulacao";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,8 +30,9 @@ import type { Projeto } from "@/lib/types/projeto";
 
 type Acao = (anterior: ResultadoCadastrarCliente | null, formData: FormData) => Promise<ResultadoCadastrarCliente>;
 
-// `simulado` (só com ?estado= fora da produção): o cadastro, o arquivo (#17) e as abas Ativos/Arquivados são em
-// memória e não tocam o banco. Sem ele, o cadastro é a server action e a lista vem do servidor.
+// `clientes` e `projetos` chegam do servidor, ativos e arquivados (#17); só o gestor (`podeCadastrar`) recebe os
+// arquivados e vê as abas e os menus. `simulado` (só com ?estado= fora da produção): o cadastro, o arquivo e as abas
+// Ativos/Arquivados são em memória e não tocam o banco. Sem ele, tudo é server action e a lista vem do servidor.
 export function TelaClientes({
   clientes,
   podeCadastrar,
@@ -30,19 +43,20 @@ export function TelaClientes({
   clientes: Cliente[];
   podeCadastrar: boolean;
   simulado?: boolean;
-  // Só na simulação: os projetos, para arquivar junto com o cliente (AC-17.2).
+  // Os projetos, para dizer quais vão junto ao arquivar o cliente (AC-17.2) e quais foram com ele.
   projetos?: Projeto[];
   filtroInicial?: Filtro;
 }) {
   const [simulados, setSimulados] = useState(clientes);
   const [projetosSimulados, setProjetosSimulados] = useState(projetos);
   const [alvo, setAlvo] = useState<Cliente | null>(null);
-  const [aviso, setAviso] = useState("");
+  const { aviso, erro: erroDoArquivo, pendente, setAviso, limpar, rodar } = useAcaoDeArquivo();
   const todos = simulado ? simulados : clientes;
+  const todosProjetos = simulado ? projetosSimulados : projetos;
   const lista = todos.filter(estaAtivo);
   const arquivados = todos.filter((c) => !estaAtivo(c));
   const vazio = lista.length === 0;
-  const comAbas = simulado && todos.length > 0;
+  const comAbas = podeCadastrar && todos.length > 0;
 
   const simularCadastro: Acao = async (_anterior, formData) => {
     const nome = normalizarNomeCliente(String(formData.get("nome") ?? ""));
@@ -62,6 +76,14 @@ export function TelaClientes({
 
   function confirmarArquivar() {
     if (!alvo) return;
+    if (!simulado) {
+      rodar(
+        () => arquivarClienteNoServidor(alvo.id),
+        (r: { nome: string; projetos: number }) => avisoDoClientePorContagem("arquivado", r.nome, r.projetos),
+      );
+      setAlvo(null);
+      return;
+    }
     const r = arquivarCliente(simulados, projetosSimulados, alvo.id, hoje());
     setSimulados(r.clientes);
     setProjetosSimulados(r.projetos);
@@ -70,6 +92,13 @@ export function TelaClientes({
   }
 
   function desarquivar(cliente: Cliente) {
+    if (!simulado) {
+      rodar(
+        () => desarquivarClienteNoServidor(cliente.id),
+        (r: { nome: string; projetos: number }) => avisoDoClientePorContagem("desarquivado", r.nome, r.projetos),
+      );
+      return;
+    }
     const r = desarquivarCliente(simulados, projetosSimulados, cliente.id);
     setSimulados(r.clientes);
     setProjetosSimulados(r.projetos);
@@ -84,8 +113,9 @@ export function TelaClientes({
       <ListaClientes
         clientes={lista}
         simulado={simulado}
+        comMenu={podeCadastrar}
         aoArquivar={(c) => {
-          setAviso("");
+          limpar();
           setAlvo(c);
         }}
       />
@@ -105,7 +135,7 @@ export function TelaClientes({
               {simulado && " ativos"}
             </>
           )}
-          {simulado && arquivados.length > 0 && (
+          {podeCadastrar && arquivados.length > 0 && (
             <>
               {" · "}
               <span className="tabular-nums">{arquivados.length}</span>{" "}
@@ -134,11 +164,7 @@ export function TelaClientes({
         <FormCliente primeiro={todos.length === 0} acao={simulado ? simularCadastro : cadastrarCliente} />
       ) : null}
 
-      {simulado && (
-        <p role="status" className="text-sm empty:hidden">
-          {aviso}
-        </p>
-      )}
+      {podeCadastrar && <AvisoDeArquivo aviso={aviso} erro={erroDoArquivo} />}
 
       {comAbas ? (
         <Tabs defaultValue={filtroInicial}>
@@ -154,17 +180,23 @@ export function TelaClientes({
             {listaAtivos ?? <p className="text-sm text-muted-foreground">Todos os clientes estão arquivados.</p>}
           </TabsContent>
           <TabsContent value="arquivados" className="pt-2">
-            <ListaArquivados clientes={arquivados} projetos={projetosSimulados} aoDesarquivar={desarquivar} />
+            <ListaArquivados
+              clientes={arquivados}
+              projetos={todosProjetos}
+              simulado={simulado}
+              ocupado={pendente}
+              aoDesarquivar={desarquivar}
+            />
           </TabsContent>
         </Tabs>
       ) : (
         listaAtivos
       )}
 
-      {simulado && (
+      {podeCadastrar && (
         <ConfirmarArquivarCliente
           cliente={alvo}
-          projetosAtivos={projetosSimulados.filter((p) => p.clienteId === alvo?.id && estaAtivo(p))}
+          projetosAtivos={todosProjetos.filter((p) => p.clienteId === alvo?.id && estaAtivo(p))}
           onConfirmar={confirmarArquivar}
           onFechar={() => setAlvo(null)}
         />
@@ -228,10 +260,12 @@ function FormCliente({ primeiro, acao }: { primeiro: boolean; acao: Acao }) {
 function ListaClientes({
   clientes,
   simulado,
+  comMenu,
   aoArquivar,
 }: {
   clientes: Cliente[];
   simulado: boolean;
+  comMenu: boolean;
   aoArquivar: (c: Cliente) => void;
 }) {
   return (
@@ -240,7 +274,7 @@ function ListaClientes({
         <TableRow>
           <TableHead>Cliente</TableHead>
           <TableHead className="text-right">Cadastrado em</TableHead>
-          {simulado && (
+          {comMenu && (
             <TableHead className="w-10">
               <span className="sr-only">Ações</span>
             </TableHead>
@@ -259,7 +293,7 @@ function ListaClientes({
               </Link>
             </TableCell>
             <TableCell className="text-right font-mono tabular-nums text-muted-foreground">{c.cadastradoEm}</TableCell>
-            {simulado && (
+            {comMenu && (
               <TableCell className="text-right">
                 <MenuDaLinha nome={c.nome} acoes={[{ texto: "Arquivar cliente", aoEscolher: () => aoArquivar(c) }]} />
               </TableCell>
@@ -275,10 +309,14 @@ function ListaClientes({
 function ListaArquivados({
   clientes,
   projetos,
+  simulado,
+  ocupado,
   aoDesarquivar,
 }: {
   clientes: Cliente[];
   projetos: Projeto[];
+  simulado: boolean;
+  ocupado: boolean;
   aoDesarquivar: (c: Cliente) => void;
 }) {
   if (clientes.length === 0) {
@@ -307,7 +345,7 @@ function ListaArquivados({
             <TableRow key={c.id}>
               <TableCell className="whitespace-normal">
                 <Link
-                  href={`/clientes/${encodeURIComponent(c.id)}?estado=padrao`}
+                  href={`/clientes/${encodeURIComponent(c.id)}${simulado ? "?estado=padrao" : ""}`}
                   className="font-medium underline-offset-4 hover:underline"
                 >
                   {c.nome}
@@ -323,7 +361,13 @@ function ListaArquivados({
                 {c.arquivadoEm}
               </TableCell>
               <TableCell className="text-right">
-                <Button variant="outline" size="sm" onClick={() => aoDesarquivar(c)} aria-label={`Desarquivar ${c.nome}`}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={ocupado}
+                  onClick={() => aoDesarquivar(c)}
+                  aria-label={`Desarquivar ${c.nome}`}
+                >
                   Desarquivar
                 </Button>
               </TableCell>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { criarDbDeTeste } from "@/db/testing";
 import { criarGestorInicial, criarPessoaComSenha } from "./acesso";
+import { arquivarCliente, arquivarProjeto } from "./arquivo";
 import { cadastrarCliente } from "./clientes";
 import {
   cadastrarProjeto,
@@ -78,6 +79,16 @@ describe("cadastrarProjeto", () => {
 
     expect(r).toEqual({ ok: false, erro: "cliente-inexistente" });
     expect((await listarClientesComProjetos(db)).internos).toEqual([]);
+  });
+
+  it("recusa cliente arquivado (#17) e não grava", async () => {
+    const { db, gestor, cliente } = await comCliente();
+    await arquivarCliente(db, { clienteId: cliente.id, porId: gestor.id, agora: AGORA });
+
+    const r = await cadastrarProjeto(db, { clienteId: cliente.id, nome: "Portal", porId: gestor.id, agora: AGORA });
+
+    expect(r).toEqual({ ok: false, erro: "cliente-arquivado" });
+    expect((await obterClienteComProjetos(db, cliente.id))?.projetos).toEqual([]);
   });
 
   it("recusa nome repetido no mesmo cliente (caixa, acento, espaços) e devolve o nome existente", async () => {
@@ -173,6 +184,22 @@ describe("listarClientesComProjetos", () => {
     expect(clientes[1].projetos).toEqual([]);
     expect(internos.map((p) => p.nome)).toEqual(["Treinamento"]);
   });
+
+  it("devolve ativos e arquivados, com a data e a marca de arquivado com o cliente (#17)", async () => {
+    const { db, gestor, cliente } = await comCliente();
+    const a = await cadastrarProjeto(db, { clienteId: cliente.id, nome: "Alfa", porId: gestor.id, agora: AGORA });
+    await cadastrarProjeto(db, { clienteId: cliente.id, nome: "Beta", porId: gestor.id, agora: AGORA });
+    if (!a.ok) throw new Error("projeto não criado");
+    await arquivarProjeto(db, { projetoId: a.projeto.id, porId: gestor.id, agora: AGORA });
+
+    const { clientes } = await listarClientesComProjetos(db);
+
+    expect(clientes[0].arquivadoEm).toBeNull();
+    expect(clientes[0].projetos.map((p) => [p.nome, p.arquivadoEm, p.arquivadoComCliente])).toEqual([
+      ["Alfa", AGORA, false],
+      ["Beta", null, false],
+    ]);
+  });
 });
 
 describe("obterClienteComProjetos", () => {
@@ -196,6 +223,17 @@ describe("obterClienteComProjetos", () => {
     const lido = await obterClienteComProjetos(db, cliente.id);
 
     expect(lido?.projetos.map((p) => p.nome)).toEqual(["Alfa", "Zeta"]);
+  });
+
+  it("devolve o cliente arquivado e os projetos que foram junto (#17)", async () => {
+    const { db, gestor, cliente } = await comCliente();
+    await cadastrarProjeto(db, { clienteId: cliente.id, nome: "Portal", porId: gestor.id, agora: AGORA });
+    await arquivarCliente(db, { clienteId: cliente.id, porId: gestor.id, agora: AGORA });
+
+    const lido = await obterClienteComProjetos(db, cliente.id);
+
+    expect(lido?.arquivadoEm).toEqual(AGORA);
+    expect(lido?.projetos[0]).toMatchObject({ nome: "Portal", arquivadoEm: AGORA, arquivadoComCliente: true });
   });
 
   it("devolve null para id que não existe", async () => {

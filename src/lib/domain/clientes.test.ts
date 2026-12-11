@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { criarDbDeTeste } from "@/db/testing";
 import { criarGestorInicial, criarPessoaComSenha } from "./acesso";
+import { arquivarCliente } from "./arquivo";
 import { cadastrarCliente, chaveNomeCliente, listarClientes, normalizarNomeCliente } from "./clientes";
 
 const AGORA = new Date("2026-12-02T15:00:00.000Z");
@@ -83,6 +84,19 @@ describe("listarClientes", () => {
   it("devolve lista vazia quando não há clientes", async () => {
     const { db } = await comGestor();
     expect(await listarClientes(db)).toEqual([]);
+  });
+
+  it("devolve também os arquivados, com a data (#17)", async () => {
+    const { db, gestor } = await comGestor();
+    const a = await cadastrarCliente(db, { nome: "Acme", porId: gestor.id, agora: AGORA });
+    await cadastrarCliente(db, { nome: "Beta", porId: gestor.id, agora: AGORA });
+    if (!a.ok) throw new Error("cliente não criado");
+    await arquivarCliente(db, { clienteId: a.cliente.id, porId: gestor.id, agora: AGORA });
+
+    expect((await listarClientes(db)).map((c) => [c.nome, c.arquivadoEm])).toEqual([
+      ["Acme", AGORA],
+      ["Beta", null],
+    ]);
   });
 
   it("ordena alfabeticamente sem depender de acento ou caixa", async () => {

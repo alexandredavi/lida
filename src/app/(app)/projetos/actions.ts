@@ -3,6 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
 import {
+  arquivarProjeto as arquivarProjetoNoDominio,
+  desarquivarProjeto as desarquivarProjetoNoDominio,
+} from "@/lib/domain/arquivo";
+import {
   cadastrarProjeto as cadastrarProjetoNoDominio,
   NOME_PROJETO_MAXIMO,
   normalizarNomeProjeto,
@@ -10,7 +14,13 @@ import {
 import { obterPessoaAtual } from "@/lib/sessao";
 import type { ResultadoAcao } from "@/lib/types/acesso";
 
-export type MotivoCadastrarProjeto = "sem-permissao" | "validacao" | "cliente-inexistente" | "nome-repetido" | "servico";
+export type MotivoCadastrarProjeto =
+  | "sem-permissao"
+  | "validacao"
+  | "cliente-inexistente"
+  | "cliente-arquivado"
+  | "nome-repetido"
+  | "servico";
 export type ResultadoCadastrarProjeto = ResultadoAcao<
   MotivoCadastrarProjeto,
   { nome: string; clienteNome: string | null }
@@ -51,6 +61,12 @@ export async function cadastrarProjeto(
         "Esse cliente não existe mais. Escolha outro cliente ou deixe sem cliente para um projeto interno.",
       );
     }
+    if (resultado.erro === "cliente-arquivado") {
+      return falha(
+        "cliente-arquivado",
+        "Esse cliente está arquivado. Desarquive o cliente ou escolha outro.",
+      );
+    }
     return falha(
       "nome-repetido",
       resultado.clienteNome
@@ -62,4 +78,67 @@ export async function cadastrarProjeto(
   revalidatePath("/projetos");
   if (clienteId) revalidatePath(`/clientes/${clienteId}`);
   return { ok: true, nome: resultado.projeto.nome, clienteNome: resultado.projeto.clienteNome };
+}
+
+// Arquivar e desarquivar (#17): chamadas por onClick (useTransition), não por formulário.
+export type MotivoArquivarProjeto = "sem-permissao" | "inexistente" | "cliente-arquivado" | "servico";
+export type ResultadoArquivarProjeto = ResultadoAcao<MotivoArquivarProjeto, { nome: string }>;
+
+function falhaArquivo(motivo: MotivoArquivarProjeto, erro: string): ResultadoArquivarProjeto {
+  return { ok: false, motivo, erro };
+}
+
+function avisarTelas(projetoId: string, clienteId: string | null) {
+  revalidatePath("/projetos");
+  revalidatePath("/clientes");
+  revalidatePath(`/projetos/${projetoId}`);
+  if (clienteId) revalidatePath(`/clientes/${clienteId}`);
+}
+
+export async function arquivarProjeto(projetoId: string): Promise<ResultadoArquivarProjeto> {
+  const pessoa = await obterPessoaAtual();
+  if (!pessoa || pessoa.papel !== "gestor") {
+    return falhaArquivo("sem-permissao", "Só gestores podem arquivar projetos.");
+  }
+  let resultado;
+  try {
+    resultado = await arquivarProjetoNoDominio(await getDb(), { projetoId, porId: pessoa.id, agora: new Date() });
+  } catch (erro) {
+    console.error("Falha ao arquivar o projeto", erro);
+    return falhaArquivo("servico", "Não foi possível arquivar agora. Nada foi alterado; tente de novo.");
+  }
+  if (!resultado.ok) {
+    if (resultado.erro === "sem-permissao") return falhaArquivo("sem-permissao", "Só gestores podem arquivar projetos.");
+    return falhaArquivo("inexistente", "Esse projeto não existe mais.");
+  }
+  avisarTelas(projetoId, resultado.clienteId);
+  return { ok: true, nome: resultado.nome };
+}
+
+export async function desarquivarProjeto(projetoId: string): Promise<ResultadoArquivarProjeto> {
+  const pessoa = await obterPessoaAtual();
+  if (!pessoa || pessoa.papel !== "gestor") {
+    return falhaArquivo("sem-permissao", "Só gestores podem desarquivar projetos.");
+  }
+  let resultado;
+  try {
+    resultado = await desarquivarProjetoNoDominio(await getDb(), { projetoId, porId: pessoa.id });
+  } catch (erro) {
+    console.error("Falha ao desarquivar o projeto", erro);
+    return falhaArquivo("servico", "Não foi possível desarquivar agora. Nada foi alterado; tente de novo.");
+  }
+  if (!resultado.ok) {
+    if (resultado.erro === "sem-permissao") {
+      return falhaArquivo("sem-permissao", "Só gestores podem desarquivar projetos.");
+    }
+    if (resultado.erro === "cliente-arquivado") {
+      return falhaArquivo(
+        "cliente-arquivado",
+        "Esse projeto foi arquivado com o cliente. Desarquive o cliente para trazê-lo de volta.",
+      );
+    }
+    return falhaArquivo("inexistente", "Esse projeto não existe mais.");
+  }
+  avisarTelas(projetoId, resultado.clienteId);
+  return { ok: true, nome: resultado.nome };
 }

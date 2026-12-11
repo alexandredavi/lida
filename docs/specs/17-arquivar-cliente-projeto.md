@@ -2,7 +2,7 @@
 issue: 17
 epic: 5
 slug: arquivar-cliente-projeto
-status: spec
+status: dev
 ---
 
 # #17 — Arquivar cliente ou projeto
@@ -176,3 +176,10 @@ Sem índice novo: as listas são pequenas e já filtram por `cliente_id` (primei
 - A página `/projetos/[id]` fica com a #16 (a spec dela ainda está pendente); a #17 entrega o arquivo pelas listas e pela página do cliente. Se a #16 sair antes do dev da #17, o dev liga os botões da página do projeto às mesmas actions.
 - Sem "Ajuste de teste para a spec técnica" no Design: nenhum teste de aceite existente muda. Os e2e das #14 e #15 seguem verdes porque cliente e projeto novos nascem ativos e a aba Ativos é a padrão.
 - Um padrão novo em `docs/arquitetura.md`: arquivar em vez de excluir.
+
+### Notas de implementação
+- A página `/projetos/[id]` já existia (a #16 saiu antes): o dev ligou Arquivar projeto e Desarquivar projeto da página às mesmas actions, e `obterProjetoComPessoas` passou a devolver `arquivadoEm` e `clienteArquivadoEm`. Arquivado, a seção de pessoas fica só para leitura.
+- `/clientes` lê `listarClientesComProjetos` (em vez de `listarClientes`): a confirmação de arquivar precisa dos projetos ativos do cliente e a aba Arquivados mostra "Arquivado com …". `listarClientes` segue no domínio, com `arquivadoEm`.
+- As funções de arquivo sempre fazem uma leitura depois do comando SQL (em vez de só quando o `RETURNING` vem vazio): devolvem o nome para a mensagem e o `clienteId` para o `revalidatePath`. O resultado é o mesmo da Técnica.
+- Menu da linha em `/clientes/[id]`: não foi criado (o protótipo aprovado não o tem). Projeto arquiva pelo menu de `/projetos` ou pelo botão da página do projeto.
+- Profissional não recebe arquivados: as páginas filtram no servidor e cliente ou projeto arquivado dá 404 para ele.

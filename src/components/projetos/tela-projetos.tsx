@@ -2,7 +2,12 @@
 
 import Link from "next/link";
 import { type ReactNode, useActionState, useState } from "react";
-import { cadastrarProjeto, type ResultadoCadastrarProjeto } from "@/app/(app)/projetos/actions";
+import {
+  arquivarProjeto as arquivarProjetoNoServidor,
+  cadastrarProjeto,
+  desarquivarProjeto as desarquivarProjetoNoServidor,
+  type ResultadoCadastrarProjeto,
+} from "@/app/(app)/projetos/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,14 +18,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { chaveNomeProjeto, normalizarNomeProjeto } from "@/lib/domain/projetos";
 import type { Cliente } from "@/lib/types/cliente";
 import type { Projeto } from "@/lib/types/projeto";
-import { MenuDaLinha } from "./arquivo";
+import { AvisoDeArquivo, MenuDaLinha, useAcaoDeArquivo } from "./arquivo";
 import { contarProjetos, linkDaSimulacao, ordenarPorNome, TabelaCarregando } from "./comum";
 import { arquivarProjeto, desarquivarProjeto, estaAtivo, type Filtro, hoje, idSimulado } from "./simulacao";
 
 type Acao = (anterior: ResultadoCadastrarProjeto | null, formData: FormData) => Promise<ResultadoCadastrarProjeto>;
 
-// `clientes` e `projetos` já chegam em ordem alfabética (do banco). `simulado` (só com ?estado= fora da
-// produção): o cadastro, o arquivo (#17) e as abas Ativos/Arquivados são em memória e não tocam o banco.
+// `clientes` e `projetos` já chegam em ordem alfabética (do banco), ativos e arquivados (#17); só o gestor
+// (`podeCadastrar`) recebe os arquivados e vê as abas e os menus. `simulado` (só com ?estado= fora da produção): o
+// cadastro, o arquivo e as abas são em memória e não tocam o banco.
 export function TelaProjetos({
   clientes,
   projetos: projetosDaPagina,
@@ -35,9 +41,9 @@ export function TelaProjetos({
   filtroInicial?: Filtro;
 }) {
   const [simulados, setSimulados] = useState(projetosDaPagina);
-  const [aviso, setAviso] = useState("");
+  const { aviso, erro: erroDoArquivo, pendente, setAviso, limpar, rodar } = useAcaoDeArquivo();
   const todos = simulado ? simulados : projetosDaPagina;
-  // #17: arquivados saem da lista principal e das escolhas do cadastro. Com dados reais ainda não há arquivados.
+  // #17: arquivados saem da lista principal e das escolhas do cadastro.
   const projetos = todos.filter(estaAtivo);
   const arquivados = todos.filter((p) => !estaAtivo(p));
   const clientesAtivos = clientes.filter(estaAtivo);
@@ -47,7 +53,7 @@ export function TelaProjetos({
   const comProjetos = clientesAtivos.filter((c) => projetos.some((p) => p.clienteId === c.id));
   const semProjetos = clientesAtivos.filter((c) => !projetos.some((p) => p.clienteId === c.id));
   const internos = projetos.filter((p) => p.clienteId === null);
-  const comAbas = simulado && todos.length > 0;
+  const comAbas = podeCadastrar && todos.length > 0;
 
   const simularCadastro: Acao = async (_anterior, formData) => {
     const nome = normalizarNomeProjeto(String(formData.get("nome") ?? ""));
@@ -72,13 +78,25 @@ export function TelaProjetos({
   };
 
   function arquivar(projeto: Projeto) {
+    const frase = (nome: string) => `${nome} foi arquivado. Ele sai das escolhas de apontamento e continua nos relatórios.`;
+    if (!simulado) {
+      rodar(() => arquivarProjetoNoServidor(projeto.id), (r: { nome: string }) => frase(r.nome));
+      return;
+    }
+    limpar();
     setSimulados((atual) => arquivarProjeto(atual, projeto.id, hoje()));
-    setAviso(`${projeto.nome} foi arquivado. Ele sai das escolhas de apontamento e continua nos relatórios.`);
+    setAviso(frase(projeto.nome));
   }
 
   function desarquivar(projeto: Projeto) {
+    const frase = (nome: string) => `${nome} voltou para os projetos ativos.`;
+    if (!simulado) {
+      rodar(() => desarquivarProjetoNoServidor(projeto.id), (r: { nome: string }) => frase(r.nome));
+      return;
+    }
+    limpar();
     setSimulados((atual) => desarquivarProjeto(atual, projeto.id));
-    setAviso(`${projeto.nome} voltou para os projetos ativos.`);
+    setAviso(frase(projeto.nome));
   }
 
   const listaAtivos = vazio ? null : (
@@ -91,6 +109,7 @@ export function TelaProjetos({
         projetos={projetos}
         internos={internos}
         simulado={simulado}
+        comMenu={podeCadastrar}
         aoArquivar={arquivar}
       />
       {semProjetos.length > 0 && (
@@ -123,7 +142,7 @@ export function TelaProjetos({
           ) : (
             <ResumoDaContagem total={projetos.length} internos={internos.length} clientes={comProjetos.length} />
           )}
-          {simulado && arquivados.length > 0 && (
+          {podeCadastrar && arquivados.length > 0 && (
             <>
               {" · "}
               <span className="tabular-nums">{arquivados.length}</span>{" "}
@@ -168,11 +187,7 @@ export function TelaProjetos({
         </div>
       )}
 
-      {simulado && (
-        <p role="status" className="text-sm empty:hidden">
-          {aviso}
-        </p>
-      )}
+      {podeCadastrar && <AvisoDeArquivo aviso={aviso} erro={erroDoArquivo} />}
 
       {comAbas ? (
         <Tabs defaultValue={filtroInicial}>
@@ -190,7 +205,13 @@ export function TelaProjetos({
             )}
           </TabsContent>
           <TabsContent value="arquivados" className="pt-2">
-            <ListaArquivados projetos={arquivados} clientes={clientes} aoDesarquivar={desarquivar} />
+            <ListaArquivados
+              projetos={arquivados}
+              clientes={clientes}
+              simulado={simulado}
+              ocupado={pendente}
+              aoDesarquivar={desarquivar}
+            />
           </TabsContent>
         </Tabs>
       ) : (
@@ -207,25 +228,27 @@ function TabelaPorCliente({
   projetos,
   internos,
   simulado,
+  comMenu,
   aoArquivar,
 }: {
   clientes: Cliente[];
   projetos: Projeto[];
   internos: Projeto[];
   simulado: boolean;
+  comMenu: boolean;
   aoArquivar: (p: Projeto) => void;
 }) {
-  const colunas = simulado ? 3 : 2;
+  const colunas = comMenu ? 3 : 2;
   const secao = (id: string, titulo: ReactNode, lista: Projeto[], rotulo: string) => (
     <TableBody key={id} aria-label={rotulo}>
       <TableRow className="hover:bg-transparent">
         <TableHead colSpan={colunas} scope="colgroup" className="h-auto pt-8 pb-2 whitespace-normal">
           <div className="flex items-baseline justify-between gap-4">
             <h3 className="font-heading text-xl font-medium">{titulo}</h3>
-            {/* Na simulação há a coluna do menu: a contagem fica alinhada com a coluna das datas. */}
+            {/* Com a coluna do menu (gestor), a contagem fica alinhada com a coluna das datas. */}
             <span
               className={
-                simulado
+                comMenu
                   ? "mr-10 shrink-0 text-sm font-normal text-muted-foreground tabular-nums"
                   : "shrink-0 text-sm font-normal text-muted-foreground tabular-nums"
               }
@@ -246,7 +269,7 @@ function TabelaPorCliente({
             </Link>
           </TableCell>
           <TableCell className="text-right font-mono tabular-nums text-muted-foreground">{p.cadastradoEm}</TableCell>
-          {simulado && (
+          {comMenu && (
             <TableCell className="text-right">
               <MenuDaLinha nome={p.nome} acoes={[{ texto: "Arquivar projeto", aoEscolher: () => aoArquivar(p) }]} />
             </TableCell>
@@ -262,7 +285,7 @@ function TabelaPorCliente({
         <TableRow>
           <TableHead>Projeto</TableHead>
           <TableHead className="w-32 text-right">Cadastrado em</TableHead>
-          {simulado && (
+          {comMenu && (
             <TableHead className="w-10">
               <span className="sr-only">Ações</span>
             </TableHead>
@@ -292,10 +315,14 @@ function TabelaPorCliente({
 function ListaArquivados({
   projetos,
   clientes,
+  simulado,
+  ocupado,
   aoDesarquivar,
 }: {
   projetos: Projeto[];
   clientes: Cliente[];
+  simulado: boolean;
+  ocupado: boolean;
   aoDesarquivar: (p: Projeto) => void;
 }) {
   if (projetos.length === 0) {
@@ -325,7 +352,7 @@ function ListaArquivados({
             <TableRow key={p.id}>
               <TableCell className="whitespace-normal">
                 <Link
-                  href={linkDaSimulacao(`/projetos/${encodeURIComponent(p.id)}`, true)}
+                  href={linkDaSimulacao(`/projetos/${encodeURIComponent(p.id)}`, simulado)}
                   className="font-medium underline-offset-4 hover:underline"
                 >
                   {p.nome}
@@ -344,13 +371,19 @@ function ListaArquivados({
               <TableCell className="text-right">
                 {comCliente && cliente ? (
                   <Link
-                    href={linkDaSimulacao(`/clientes/${encodeURIComponent(cliente.id)}`, true)}
+                    href={linkDaSimulacao(`/clientes/${encodeURIComponent(cliente.id)}`, simulado)}
                     className="text-sm underline underline-offset-4"
                   >
                     Ver cliente
                   </Link>
                 ) : (
-                  <Button variant="outline" size="sm" onClick={() => aoDesarquivar(p)} aria-label={`Desarquivar ${p.nome}`}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={ocupado}
+                    onClick={() => aoDesarquivar(p)}
+                    aria-label={`Desarquivar ${p.nome}`}
+                  >
                     Desarquivar
                   </Button>
                 )}
@@ -413,7 +446,7 @@ function FormProjeto({ clientes, primeiro, acao }: { clientes: Cliente[]; primei
 
   const erro = resultado && !resultado.ok && !editadoDepoisDoErro ? resultado : null;
   const erroNoNome = erro?.motivo === "validacao" || erro?.motivo === "nome-repetido";
-  const erroNoCliente = erro?.motivo === "cliente-inexistente";
+  const erroNoCliente = erro?.motivo === "cliente-inexistente" || erro?.motivo === "cliente-arquivado";
   const clienteDoErro = erroNoCliente ? "projeto-cliente-erro" : undefined;
   const nomeDoErro = erroNoNome ? "projeto-nome-erro" : undefined;
 
