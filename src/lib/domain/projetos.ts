@@ -27,6 +27,7 @@ export type ResultadoCadastrarProjeto =
   | { ok: true; projeto: ProjetoCadastrado }
   | { ok: false; erro: "sem-permissao" }
   | { ok: false; erro: "cliente-inexistente" }
+  | { ok: false; erro: "cliente-arquivado" }
   | { ok: false; erro: "nome-repetido"; nome: string; clienteNome: string | null };
 
 // Um único comando SQL (sem transação, Neon HTTP): só grava se quem pede é gestor ativo e, quando há cliente,
@@ -47,7 +48,10 @@ export async function cadastrarProjeto(
     where exists (
       select 1 from "user" where id = ${dados.porId}::text and papel = 'gestor' and ativo = true
     )
-    and (${clienteId}::text is null or exists (select 1 from cliente where id = ${clienteId}::text))
+    and (
+      ${clienteId}::text is null
+      or exists (select 1 from cliente where id = ${clienteId}::text and arquivado_em is null)
+    )
     on conflict (cliente_id, nome_chave) do nothing
     returning id
   `);
@@ -70,8 +74,13 @@ export async function cadastrarProjeto(
 
   let clienteNome: string | null = null;
   if (clienteId) {
-    const [c] = await db.select({ nome: cliente.nome }).from(cliente).where(eq(cliente.id, clienteId)).limit(1);
+    const [c] = await db
+      .select({ nome: cliente.nome, arquivadoEm: cliente.arquivadoEm })
+      .from(cliente)
+      .where(eq(cliente.id, clienteId))
+      .limit(1);
     if (!c) return { ok: false, erro: "cliente-inexistente" };
+    if (c.arquivadoEm) return { ok: false, erro: "cliente-arquivado" };
     clienteNome = c.nome;
   }
   const [existente] = await db
@@ -84,15 +93,29 @@ export async function cadastrarProjeto(
   return { ok: false, erro: "nome-repetido", nome: existente?.nome ?? nome, clienteNome };
 }
 
-export type ProjetoDaLista = { id: string; nome: string; createdAt: Date };
-export type ClienteComProjetos = { id: string; nome: string; createdAt: Date; projetos: ProjetoDaLista[] };
+// #17: devolve ativos e arquivados (`arquivadoEm` null = ativo); quem separa em abas é a tela. As escolhas filtram
+// `arquivadoEm`, os relatórios de períodos passados não.
+export type ProjetoDaLista = {
+  id: string;
+  nome: string;
+  createdAt: Date;
+  arquivadoEm: Date | null;
+  arquivadoComCliente: boolean;
+};
+export type ClienteComProjetos = {
+  id: string;
+  nome: string;
+  createdAt: Date;
+  arquivadoEm: Date | null;
+  projetos: ProjetoDaLista[];
+};
 
 // Todos os clientes (com a lista de projetos, vazia quando não há) e os projetos internos, em ordem alfabética.
 export async function listarClientesComProjetos(
   db: Db,
 ): Promise<{ clientes: ClienteComProjetos[]; internos: ProjetoDaLista[] }> {
   const clientes = await db
-    .select({ id: cliente.id, nome: cliente.nome, createdAt: cliente.createdAt })
+    .select({ id: cliente.id, nome: cliente.nome, createdAt: cliente.createdAt, arquivadoEm: cliente.arquivadoEm })
     .from(cliente)
     .orderBy(asc(cliente.nomeChave), asc(cliente.id));
   const projetos = await db
@@ -101,6 +124,8 @@ export async function listarClientesComProjetos(
       clienteId: projeto.clienteId,
       nome: projeto.nome,
       createdAt: projeto.createdAt,
+      arquivadoEm: projeto.arquivadoEm,
+      arquivadoComCliente: projeto.arquivadoComCliente,
     })
     .from(projeto)
     .orderBy(asc(projeto.nomeChave), asc(projeto.id));
@@ -122,13 +147,19 @@ export async function listarClientesComProjetos(
 // O cliente com os projetos dele, ou null se o id não existe.
 export async function obterClienteComProjetos(db: Db, clienteId: string): Promise<ClienteComProjetos | null> {
   const [c] = await db
-    .select({ id: cliente.id, nome: cliente.nome, createdAt: cliente.createdAt })
+    .select({ id: cliente.id, nome: cliente.nome, createdAt: cliente.createdAt, arquivadoEm: cliente.arquivadoEm })
     .from(cliente)
     .where(eq(cliente.id, clienteId))
     .limit(1);
   if (!c) return null;
   const projetos = await db
-    .select({ id: projeto.id, nome: projeto.nome, createdAt: projeto.createdAt })
+    .select({
+      id: projeto.id,
+      nome: projeto.nome,
+      createdAt: projeto.createdAt,
+      arquivadoEm: projeto.arquivadoEm,
+      arquivadoComCliente: projeto.arquivadoComCliente,
+    })
     .from(projeto)
     .where(eq(projeto.clienteId, clienteId))
     .orderBy(asc(projeto.nomeChave), asc(projeto.id));

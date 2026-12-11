@@ -1,6 +1,7 @@
 "use client";
 
 import { MoreHorizontalIcon } from "lucide-react";
+import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -72,6 +73,58 @@ export function ConfirmarArquivarCliente({
       </DialogContent>
     </Dialog>
   );
+}
+
+type Resposta<D> = ({ ok: true } & D) | { ok: false; erro: string };
+
+// Chama uma action de arquivo (onClick + useTransition) e guarda a frase do role="status" ou o erro do role="alert".
+// Na simulação (`?estado=`), as telas usam só `setAviso` e as regras em memória.
+export function useAcaoDeArquivo() {
+  const [aviso, setAviso] = useState("");
+  const [erro, setErro] = useState("");
+  const [pendente, iniciar] = useTransition();
+
+  function limpar() {
+    setAviso("");
+    setErro("");
+  }
+
+  function rodar<D extends object>(chamada: () => Promise<Resposta<D>>, mensagem: (dados: D) => string) {
+    limpar();
+    iniciar(async () => {
+      const r = await chamada();
+      if (r.ok) setAviso(mensagem(r));
+      else setErro(r.erro);
+    });
+  }
+
+  return { aviso, erro, pendente, setAviso, limpar, rodar };
+}
+
+export function AvisoDeArquivo({ aviso, erro }: { aviso: string; erro: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <p role="status" className="text-sm empty:hidden">
+        {aviso}
+      </p>
+      {erro && (
+        <p role="alert" className="text-sm text-destructive">
+          {erro}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// A frase do role="status" com dados reais, em que a action devolve só quantos projetos foram junto.
+export function avisoDoClientePorContagem(acao: "arquivado" | "desarquivado", nome: string, projetos: number): string {
+  const junto = projetos === 1 ? "1 projeto" : `${projetos} projetos`;
+  if (acao === "arquivado") {
+    return projetos === 0
+      ? `${nome} foi arquivado. O histórico continua nos relatórios.`
+      : `${nome} foi arquivado com ${junto}. O histórico continua nos relatórios.`;
+  }
+  return projetos === 0 ? `${nome} voltou para os clientes ativos.` : `${nome} voltou para os clientes ativos, com ${junto}.`;
 }
 
 // A frase do role="status" depois de arquivar ou desarquivar um cliente.

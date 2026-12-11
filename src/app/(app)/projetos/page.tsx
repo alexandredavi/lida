@@ -8,7 +8,7 @@ import { lerFiltro } from "@/components/projetos/simulacao";
 import { ProjetosCarregando, TelaProjetos } from "@/components/projetos/tela-projetos";
 import { buttonVariants } from "@/components/ui/button";
 import { getDb } from "@/db";
-import { listarClientesComProjetos } from "@/lib/domain/projetos";
+import { listarClientesComProjetos, type ProjetoDaLista } from "@/lib/domain/projetos";
 import { dataCompleta } from "@/lib/formato";
 import { CLIENTES_SIMULADOS } from "@/lib/mocks/clientes";
 import { PROJETOS_SIMULADOS } from "@/lib/mocks/projetos";
@@ -63,12 +63,27 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/projetos">, "searchPa
   const pessoa = await obterPessoaAtual();
   if (!pessoa) throw new Error("Sessão ausente: o layout deveria ter redirecionado para /entrar.");
   const { clientes: doBanco, internos } = await listarClientesComProjetos(await getDb());
-  const clientes: Cliente[] = doBanco.map((c) => ({ id: c.id, nome: c.nome, cadastradoEm: dataCompleta(c.createdAt) }));
+  // #17: só o gestor vê os arquivados (abas, menus e botões); o profissional vê só os ativos.
+  const gestor = pessoa.papel === "gestor";
+  const clientes: Cliente[] = doBanco
+    .filter((c) => gestor || !c.arquivadoEm)
+    .map((c) => ({
+      id: c.id,
+      nome: c.nome,
+      cadastradoEm: dataCompleta(c.createdAt),
+      arquivadoEm: c.arquivadoEm ? dataCompleta(c.arquivadoEm) : undefined,
+    }));
+  const paraTela = (p: ProjetoDaLista, clienteId: string | null): Projeto => ({
+    id: p.id,
+    clienteId,
+    nome: p.nome,
+    cadastradoEm: dataCompleta(p.createdAt),
+    arquivadoEm: p.arquivadoEm ? dataCompleta(p.arquivadoEm) : undefined,
+    arquivadoComCliente: p.arquivadoComCliente || undefined,
+  });
   const projetos: Projeto[] = [
-    ...doBanco.flatMap((c) =>
-      c.projetos.map((p) => ({ id: p.id, clienteId: c.id, nome: p.nome, cadastradoEm: dataCompleta(p.createdAt) })),
-    ),
-    ...internos.map((p) => ({ id: p.id, clienteId: null, nome: p.nome, cadastradoEm: dataCompleta(p.createdAt) })),
-  ];
-  return <TelaProjetos clientes={clientes} projetos={projetos} podeCadastrar={pessoa.papel === "gestor"} />;
+    ...doBanco.flatMap((c) => c.projetos.map((p) => paraTela(p, c.id))),
+    ...internos.map((p) => paraTela(p, null)),
+  ].filter((p) => gestor || !p.arquivadoEm);
+  return <TelaProjetos clientes={clientes} projetos={projetos} podeCadastrar={gestor} filtroInicial={lerFiltro(filtro)} />;
 }

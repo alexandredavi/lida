@@ -2,6 +2,10 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
+import {
+  arquivarCliente as arquivarClienteNoServidor,
+  desarquivarCliente as desarquivarClienteNoServidor,
+} from "@/app/(app)/clientes/actions";
 import { cadastrarProjeto, type ResultadoCadastrarProjeto } from "@/app/(app)/projetos/actions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -13,14 +17,21 @@ import { chaveNomeProjeto, normalizarNomeProjeto } from "@/lib/domain/projetos";
 import { dataCompleta } from "@/lib/formato";
 import type { Cliente } from "@/lib/types/cliente";
 import type { Projeto } from "@/lib/types/projeto";
-import { avisoDoCliente, ConfirmarArquivarCliente } from "./arquivo";
+import {
+  AvisoDeArquivo,
+  avisoDoCliente,
+  avisoDoClientePorContagem,
+  ConfirmarArquivarCliente,
+  useAcaoDeArquivo,
+} from "./arquivo";
 import { contarProjetos, linkDaSimulacao, ordenarPorNome, TabelaCarregando, TabelaProjetos } from "./comum";
 import { arquivarCliente, desarquivarCliente, estaAtivo, hoje } from "./simulacao";
 
 type Acao = (anterior: ResultadoCadastrarProjeto | null, formData: FormData) => Promise<ResultadoCadastrarProjeto>;
 
 // A página de um cliente, com os projetos dele (#15). O cliente é a própria página, então o formulário não o pede.
-// `simulado` (só com ?estado= fora da produção): o cadastro e o arquivo (#17) são em memória e não tocam o banco.
+// #17: só o gestor (`podeCadastrar`) arquiva e desarquiva; o profissional não vê arquivados. `simulado` (só com
+// ?estado= fora da produção): o cadastro e o arquivo são em memória e não tocam o banco.
 export function TelaCliente({
   cliente: clienteDaPagina,
   projetos,
@@ -35,7 +46,7 @@ export function TelaCliente({
   const [clienteSimulado, setClienteSimulado] = useState(clienteDaPagina);
   const [simulados, setSimulados] = useState(projetos);
   const [pedindoArquivar, setPedindoArquivar] = useState(false);
-  const [aviso, setAviso] = useState("");
+  const { aviso, erro: erroDoArquivo, pendente, setAviso, limpar, rodar } = useAcaoDeArquivo();
   const cliente = simulado ? clienteSimulado : clienteDaPagina;
   const todos = simulado ? simulados : projetos;
   const arquivado = Boolean(cliente.arquivadoEm);
@@ -61,14 +72,28 @@ export function TelaCliente({
   };
 
   function confirmarArquivar() {
+    setPedindoArquivar(false);
+    if (!simulado) {
+      rodar(
+        () => arquivarClienteNoServidor(cliente.id),
+        (r: { nome: string; projetos: number }) => avisoDoClientePorContagem("arquivado", r.nome, r.projetos),
+      );
+      return;
+    }
     const r = arquivarCliente([clienteSimulado], simulados, cliente.id, hoje());
     setClienteSimulado(r.clientes[0]);
     setSimulados(r.projetos);
     setAviso(avisoDoCliente("arquivado", cliente.nome, r.levados));
-    setPedindoArquivar(false);
   }
 
   function desarquivar() {
+    if (!simulado) {
+      rodar(
+        () => desarquivarClienteNoServidor(cliente.id),
+        (r: { nome: string; projetos: number }) => avisoDoClientePorContagem("desarquivado", r.nome, r.projetos),
+      );
+      return;
+    }
     const r = desarquivarCliente([clienteSimulado], simulados, cliente.id);
     setClienteSimulado(r.clientes[0]);
     setSimulados(r.projetos);
@@ -96,11 +121,11 @@ export function TelaCliente({
             <span className="tabular-nums">{vazio ? "nenhum projeto" : contarProjetos(lista.length)}</span>
           </p>
         </div>
-        {simulado && !arquivado && (
+        {podeCadastrar && !arquivado && (
           <Button
             variant="outline"
             onClick={() => {
-              setAviso("");
+              limpar();
               setPedindoArquivar(true);
             }}
             className="self-start sm:self-auto"
@@ -110,11 +135,7 @@ export function TelaCliente({
         )}
       </div>
 
-      {simulado && (
-        <p role="status" className="text-sm empty:hidden">
-          {aviso}
-        </p>
-      )}
+      {podeCadastrar && <AvisoDeArquivo aviso={aviso} erro={erroDoArquivo} />}
 
       {arquivado && (
         <Alert>
@@ -126,7 +147,11 @@ export function TelaCliente({
               {cliente.nome} e os projetos dele não aparecem nas escolhas de apontamento. As horas de antes continuam
               nos relatórios dos meses passados.
             </p>
-            <Button onClick={desarquivar}>Desarquivar cliente</Button>
+            {podeCadastrar && (
+              <Button onClick={desarquivar} disabled={pendente}>
+                Desarquivar cliente
+              </Button>
+            )}
           </AlertDescription>
         </Alert>
       )}
@@ -159,7 +184,7 @@ export function TelaCliente({
               <span key={p.id}>
                 {i > 0 && ", "}
                 <Link
-                  href={linkDaSimulacao(`/projetos/${encodeURIComponent(p.id)}`, true)}
+                  href={linkDaSimulacao(`/projetos/${encodeURIComponent(p.id)}`, simulado)}
                   className="text-foreground underline underline-offset-4"
                 >
                   {p.nome}
@@ -172,7 +197,7 @@ export function TelaCliente({
         )}
       </section>
 
-      {simulado && (
+      {podeCadastrar && (
         <ConfirmarArquivarCliente
           cliente={pedindoArquivar ? cliente : null}
           projetosAtivos={todos.filter(estaAtivo)}
