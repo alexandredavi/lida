@@ -2,7 +2,7 @@
 issue: 16
 epic: 5
 slug: alocar-profissionais
-status: spec
+status: dev
 ---
 
 # #16 — Alocar profissionais no projeto
@@ -173,3 +173,8 @@ Remover a alocação apaga a linha: as horas já apontadas (#20) guardam o próp
 - Teste de aceite usa o projeto cadastrado pela UI (interno ou de cliente) e a profissional Larissa do reset; nada de acesso direto ao banco. A lista aberta do `Select` é conferida pelo `role=listbox`; como o gestor Bruno também é opção, a lista nunca fica vazia e `not.toContainText` de Larissa é uma prova real.
 - Sem "Ajuste de teste para a spec técnica" no Design: nenhum teste de aceite existente muda; o link no nome do projeto em `/projetos` e `/clientes/[id]` não altera as asserções do `e2e/15-cadastrar-projeto.spec.ts`, que olham a linha pelo texto.
 - Um padrão novo em `docs/arquitetura.md`: ligação N:N por chave composta, com ações por linha.
+
+### Notas de implementação
+- `listarPessoasParaAlocar` devolve também o `papel` de cada opção (`{ id, nome, papel }`): a simulação de `TelaProjeto` precisa dele para mover a pessoa entre as opções e a tabela.
+- `TelaProjeto` mostra uma única frase `role=status` com o resultado da última ação (alocar, remover ou, na simulação, arquivar). O `removerAlocacao` usa um só `useActionState` na tela, com um formulário de campos ocultos por linha: a linha some após o `revalidatePath`, e a frase precisa sobreviver a ela.
+- A prop `cliente` de `TelaProjeto` é `Pick<Cliente, "id" | "nome" | "arquivadoEm">`, porque o domínio não devolve a data de cadastro do cliente.

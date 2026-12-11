@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useActionState, useState } from "react";
+import {
+  alocarPessoa,
+  removerAlocacao,
+  type ResultadoAlocar,
+  type ResultadoRemover,
+} from "@/app/(app)/projetos/[id]/actions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,75 +15,121 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { Alocacao } from "@/lib/types/alocacao";
+import type { Papel } from "@/lib/types/acesso";
+import type { OpcaoDePessoa, PessoaDoProjeto } from "@/lib/types/alocacao";
 import type { Cliente } from "@/lib/types/cliente";
 import type { Projeto } from "@/lib/types/projeto";
-import type { Membro } from "@/lib/types/time";
 import { linkDaSimulacao, TabelaCarregando } from "./comum";
-import { arquivarProjeto, desarquivarProjeto, hoje, pessoasParaAlocar } from "./simulacao";
+import { arquivarProjeto, desarquivarProjeto, hoje } from "./simulacao";
 
-const PAPEL: Record<Membro["papel"], string> = { gestor: "Gestor", profissional: "Profissional" };
+const PAPEL: Record<Papel, string> = { gestor: "Gestor", profissional: "Profissional" };
 
-// A página de um projeto: quem atua nele (#16) e o arquivo (#17). Protótipo: tudo em memória, a partir dos mocks.
+type AcaoAlocar = (anterior: ResultadoAlocar | null, formData: FormData) => Promise<ResultadoAlocar>;
+type AcaoRemover = (anterior: ResultadoRemover | null, formData: FormData) => Promise<ResultadoRemover>;
+
+function porNome<T extends { nome: string }>(lista: T[]): T[] {
+  return [...lista].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+}
+
+// A página de um projeto: quem atua nele (#16) e o arquivo (#17). `pessoas` e `opcoes` já chegam em ordem
+// alfabética (do banco). `simulado` (só com ?estado= fora da produção): alocar, remover e arquivar são em memória e
+// não tocam o banco; o arquivo só existe na simulação até a #17.
 export function TelaProjeto({
   projeto: projetoInicial,
   cliente,
-  time,
-  alocacoes: alocacoesIniciais,
+  pessoas: pessoasDaPagina,
+  opcoes: opcoesDaPagina,
+  podeAlocar,
+  simulado = false,
 }: {
   projeto: Projeto;
-  cliente: Cliente | null;
-  time: Membro[];
-  alocacoes: Alocacao[];
+  cliente: Pick<Cliente, "id" | "nome" | "arquivadoEm"> | null;
+  pessoas: PessoaDoProjeto[];
+  opcoes: OpcaoDePessoa[];
+  podeAlocar: boolean;
+  simulado?: boolean;
 }) {
   const [projeto, setProjeto] = useState(projetoInicial);
-  const [alocacoes, setAlocacoes] = useState(alocacoesIniciais);
-  const [aviso, setAviso] = useState("");
+  const [pessoasSim, setPessoasSim] = useState(pessoasDaPagina);
+  const [opcoesSim, setOpcoesSim] = useState(opcoesDaPagina);
+  const [avisoSim, setAvisoSim] = useState("");
 
-  const arquivado = Boolean(projeto.arquivadoEm);
+  const arquivado = simulado && Boolean(projeto.arquivadoEm);
   // Projeto de cliente arquivado só volta com o cliente (desarquivarCliente traz os projetos arquivados com ele).
   const presoAoCliente = arquivado && Boolean(cliente?.arquivadoEm);
-  const pessoas = alocacoes
-    .map((a) => ({ alocacao: a, membro: time.find((m) => m.id === a.pessoaId) }))
-    .filter((x): x is { alocacao: Alocacao; membro: Membro } => x.membro !== undefined)
-    .sort((a, b) => a.membro.nome.localeCompare(b.membro.nome, "pt-BR"));
-  const opcoes = pessoasParaAlocar(time, alocacoes);
+  const pessoas = simulado ? pessoasSim : pessoasDaPagina;
+  const opcoes = simulado ? opcoesSim : opcoesDaPagina;
+  const editavel = podeAlocar && !arquivado;
 
-  function alocar(pessoaId: string) {
-    const membro = time.find((m) => m.id === pessoaId);
-    if (!membro) return;
-    setAlocacoes((atual) => [...atual, { projetoId: projeto.id, pessoaId, alocadoEm: hoje() }]);
-    setAviso(`${membro.nome} agora está em ${projeto.nome} e já pode apontar horas aqui.`);
-  }
+  const simularAlocar: AcaoAlocar = async (_anterior, formData) => {
+    const pessoaId = String(formData.get("pessoaId") ?? "");
+    const escolhida = opcoesSim.find((o) => o.id === pessoaId);
+    if (!escolhida) return { ok: false, motivo: "validacao", erro: "Escolha a pessoa que vai atuar no projeto." };
+    setPessoasSim((atual) =>
+      porNome([...atual, { id: escolhida.id, nome: escolhida.nome, papel: escolhida.papel, ativo: true, alocadaEm: hoje() }]),
+    );
+    setOpcoesSim((atual) => atual.filter((o) => o.id !== escolhida.id));
+    return { ok: true, pessoaNome: escolhida.nome, projetoNome: projeto.nome };
+  };
 
-  function remover(membro: Membro) {
-    setAlocacoes((atual) => atual.filter((a) => a.pessoaId !== membro.id));
-    setAviso(`${membro.nome} saiu de ${projeto.nome}. As horas já apontadas continuam no histórico.`);
+  const simularRemover: AcaoRemover = async (_anterior, formData) => {
+    const removida = pessoasSim.find((p) => p.id === String(formData.get("pessoaId") ?? ""));
+    if (!removida) return { ok: false, motivo: "nao-alocada", erro: "Essa pessoa já não está neste projeto." };
+    setPessoasSim((atual) => atual.filter((p) => p.id !== removida.id));
+    // Quem está inativo não volta às opções.
+    if (removida.ativo) {
+      setOpcoesSim((atual) => porNome([...atual, { id: removida.id, nome: removida.nome, papel: removida.papel }]));
+    }
+    return { ok: true, pessoaNome: removida.nome, projetoNome: projeto.nome };
+  };
+
+  const [resultadoAlocar, executarAlocar, alocando] = useActionState(simulado ? simularAlocar : alocarPessoa, null);
+  const [resultadoRemover, executarRemover, removendo] = useActionState(simulado ? simularRemover : removerAlocacao, null);
+  // Uma frase de status só, a da última ação (alocar, remover ou, na simulação, arquivar).
+  const [vistos, setVistos] = useState<{ alocar: typeof resultadoAlocar; remover: typeof resultadoRemover }>({
+    alocar: null,
+    remover: null,
+  });
+  const [ultimo, setUltimo] = useState<"alocar" | "remover" | "arquivo" | null>(null);
+  if (resultadoAlocar !== vistos.alocar || resultadoRemover !== vistos.remover) {
+    setUltimo(resultadoAlocar !== vistos.alocar ? "alocar" : "remover");
+    setVistos({ alocar: resultadoAlocar, remover: resultadoRemover });
   }
 
   function arquivar() {
     setProjeto((p) => arquivarProjeto([p], p.id, hoje())[0]);
-    setAviso(`${projeto.nome} foi arquivado. Ele sai das escolhas de apontamento e continua nos relatórios.`);
+    setAvisoSim(`${projeto.nome} foi arquivado. Ele sai das escolhas de apontamento e continua nos relatórios.`);
+    setUltimo("arquivo");
   }
 
   function desarquivar() {
     setProjeto((p) => desarquivarProjeto([p], p.id)[0]);
-    setAviso(`${projeto.nome} voltou para os projetos ativos.`);
+    setAvisoSim(`${projeto.nome} voltou para os projetos ativos.`);
+    setUltimo("arquivo");
   }
+
+  let aviso = "";
+  if (ultimo === "arquivo") aviso = avisoSim;
+  else if (ultimo === "alocar" && resultadoAlocar?.ok) {
+    aviso = `${resultadoAlocar.pessoaNome} agora está em ${resultadoAlocar.projetoNome} e já pode apontar horas aqui.`;
+  } else if (ultimo === "remover" && resultadoRemover?.ok) {
+    aviso = `${resultadoRemover.pessoaNome} saiu de ${resultadoRemover.projetoNome}. As horas já apontadas continuam no histórico.`;
+  }
+  const erroRemover = ultimo === "remover" && resultadoRemover && !resultadoRemover.ok ? resultadoRemover.erro : "";
 
   return (
     <div className="flex max-w-3xl flex-col gap-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1">
           <nav aria-label="Caminho" className="text-sm text-muted-foreground">
-            <Link href={linkDaSimulacao("/projetos", true)} className="underline-offset-4 hover:underline">
+            <Link href={linkDaSimulacao("/projetos", simulado)} className="underline-offset-4 hover:underline">
               Projetos
             </Link>
             {cliente && (
               <>
                 {" / "}
                 <Link
-                  href={linkDaSimulacao(`/clientes/${encodeURIComponent(cliente.id)}`, true)}
+                  href={linkDaSimulacao(`/clientes/${encodeURIComponent(cliente.id)}`, simulado)}
                   className="underline-offset-4 hover:underline"
                 >
                   {cliente.nome}
@@ -94,16 +146,23 @@ export function TelaProjeto({
             <span className="font-mono tabular-nums">{projeto.cadastradoEm}</span>
           </p>
         </div>
-        {!arquivado && (
+        {simulado && !arquivado && (
           <Button variant="outline" onClick={arquivar} className="self-start sm:self-auto">
             Arquivar projeto
           </Button>
         )}
       </div>
 
-      <p role="status" className="text-sm empty:hidden">
-        {aviso}
-      </p>
+      <div className="flex flex-col gap-1">
+        <p role="status" className="text-sm empty:hidden">
+          {aviso}
+        </p>
+        {erroRemover && (
+          <p role="alert" className="text-sm text-destructive">
+            {erroRemover}
+          </p>
+        )}
+      </div>
 
       {arquivado && (
         <Alert>
@@ -137,7 +196,7 @@ export function TelaProjeto({
           </h2>
           <p className="text-sm text-muted-foreground">
             {pessoas.length === 0 ? (
-              `Ninguém está alocado em ${projeto.nome} ainda.${arquivado ? "" : " Aloque quem vai apontar horas aqui."}`
+              `Ninguém está alocado em ${projeto.nome} ainda.${editavel ? " Aloque quem vai apontar horas aqui." : ""}`
             ) : (
               <>
                 <span className="tabular-nums">{pessoas.length}</span>{" "}
@@ -147,7 +206,16 @@ export function TelaProjeto({
           </p>
         </div>
 
-        {!arquivado && <FormAlocar opcoes={opcoes} primeiro={pessoas.length === 0} aoAlocar={alocar} />}
+        {editavel && (
+          <FormAlocar
+            projetoId={projeto.id}
+            opcoes={opcoes}
+            primeiro={pessoas.length === 0}
+            resultado={resultadoAlocar}
+            executar={executarAlocar}
+            enviando={alocando}
+          />
+        )}
 
         {pessoas.length > 0 && (
           <Table aria-label={`Pessoas em ${projeto.nome}`}>
@@ -156,7 +224,7 @@ export function TelaProjeto({
                 <TableHead>Pessoa</TableHead>
                 <TableHead className="hidden sm:table-cell">Papel</TableHead>
                 <TableHead className="w-28 text-right">Alocada em</TableHead>
-                {!arquivado && (
+                {editavel && (
                   <TableHead className="w-24">
                     <span className="sr-only">Ações</span>
                   </TableHead>
@@ -164,36 +232,32 @@ export function TelaProjeto({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {pessoas.map(({ alocacao, membro }) => {
-                const inativo = membro.situacao === "inativo";
-                return (
-                  <TableRow key={membro.id}>
-                    <TableCell className="whitespace-normal">
-                      <p className="flex flex-wrap items-center gap-2 font-medium">
-                        <span className={inativo ? "text-muted-foreground" : undefined}>{membro.nome}</span>
-                        {inativo && <Badge variant="secondary">Inativo</Badge>}
-                      </p>
-                      <p className="text-xs text-muted-foreground sm:hidden">{PAPEL[membro.papel]}</p>
-                    </TableCell>
-                    <TableCell className="hidden sm:table-cell">{PAPEL[membro.papel]}</TableCell>
-                    <TableCell className="text-right font-mono tabular-nums text-muted-foreground">
-                      {alocacao.alocadoEm}
-                    </TableCell>
-                    {!arquivado && (
-                      <TableCell className="text-right">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => remover(membro)}
-                          aria-label={`Remover ${membro.nome} do projeto`}
-                        >
+              {pessoas.map((pessoa) => (
+                <TableRow key={pessoa.id}>
+                  <TableCell className="whitespace-normal">
+                    <p className="flex flex-wrap items-center gap-2 font-medium">
+                      <span className={pessoa.ativo ? undefined : "text-muted-foreground"}>{pessoa.nome}</span>
+                      {!pessoa.ativo && <Badge variant="secondary">Inativo</Badge>}
+                    </p>
+                    <p className="text-xs text-muted-foreground sm:hidden">{PAPEL[pessoa.papel]}</p>
+                  </TableCell>
+                  <TableCell className="hidden sm:table-cell">{PAPEL[pessoa.papel]}</TableCell>
+                  <TableCell className="text-right font-mono tabular-nums text-muted-foreground">
+                    {pessoa.alocadaEm}
+                  </TableCell>
+                  {editavel && (
+                    <TableCell className="text-right">
+                      <form action={executarRemover} aria-label={`Remover ${pessoa.nome} do projeto`}>
+                        <input type="hidden" name="projetoId" value={projeto.id} />
+                        <input type="hidden" name="pessoaId" value={pessoa.id} />
+                        <Button type="submit" variant="ghost" size="sm" disabled={removendo}>
                           Remover
                         </Button>
-                      </TableCell>
-                    )}
-                  </TableRow>
-                );
-              })}
+                      </form>
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))}
             </TableBody>
           </Table>
         )}
@@ -203,35 +267,41 @@ export function TelaProjeto({
 }
 
 function FormAlocar({
+  projetoId,
   opcoes,
   primeiro,
-  aoAlocar,
+  resultado,
+  executar,
+  enviando,
 }: {
-  opcoes: Membro[];
+  projetoId: string;
+  opcoes: OpcaoDePessoa[];
   primeiro: boolean;
-  aoAlocar: (pessoaId: string) => void;
+  resultado: ResultadoAlocar | null;
+  executar: (formData: FormData) => void;
+  enviando: boolean;
 }) {
   const [pessoaId, setPessoaId] = useState<string | null>(null);
-  const [erro, setErro] = useState(false);
-  const itens = opcoes.map((m) => ({ value: m.id, label: m.nome }));
+  const [editadoDepoisDoErro, setEditadoDepoisDoErro] = useState(false);
+  const [resultadoVisto, setResultadoVisto] = useState<typeof resultado>(null);
+  const itens = opcoes.map((o) => ({ value: o.id, label: o.nome }));
   const semOpcoes = opcoes.length === 0;
   // A pessoa escolhida pode ter acabado de ser alocada: só vale se ainda estiver entre as opções.
-  const escolhida = opcoes.some((m) => m.id === pessoaId) ? pessoaId : null;
+  const escolhida = opcoes.some((o) => o.id === pessoaId) ? pessoaId : null;
+
+  // Quando a action responde: no sucesso limpa a escolha; no erro volta a mostrar a mensagem.
+  if (resultado !== resultadoVisto) {
+    setResultadoVisto(resultado);
+    setEditadoDepoisDoErro(false);
+    if (resultado?.ok) setPessoaId(null);
+  }
+
+  const erro = resultado && !resultado.ok && !editadoDepoisDoErro ? resultado : null;
 
   return (
-    <form
-      aria-label="Alocar pessoa"
-      className="flex flex-col gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!escolhida) {
-          setErro(true);
-          return;
-        }
-        aoAlocar(escolhida);
-        setPessoaId(null);
-      }}
-    >
+    <form action={executar} aria-label="Alocar pessoa" className="flex flex-col gap-2">
+      <input type="hidden" name="projetoId" value={projetoId} />
+      <input type="hidden" name="pessoaId" value={escolhida ?? ""} />
       <Label htmlFor="alocar-pessoa">Pessoa</Label>
       <div className="flex flex-col gap-2 sm:flex-row">
         <Select
@@ -239,9 +309,9 @@ function FormAlocar({
           value={escolhida}
           onValueChange={(valor) => {
             setPessoaId(valor);
-            setErro(false);
+            setEditadoDepoisDoErro(true);
           }}
-          disabled={semOpcoes}
+          disabled={semOpcoes || enviando}
         >
           <SelectTrigger
             id="alocar-pessoa"
@@ -259,13 +329,13 @@ function FormAlocar({
             ))}
           </SelectContent>
         </Select>
-        <Button type="submit" disabled={semOpcoes} className="self-start">
+        <Button type="submit" disabled={semOpcoes || enviando} className="self-start">
           {primeiro ? "Alocar a primeira pessoa" : "Alocar no projeto"}
         </Button>
       </div>
       {erro && (
         <p id="alocar-pessoa-erro" role="alert" className="text-sm text-destructive">
-          Escolha a pessoa que vai atuar no projeto.
+          {erro.erro}
         </p>
       )}
       <p id="alocar-pessoa-ajuda" className="text-sm text-muted-foreground">

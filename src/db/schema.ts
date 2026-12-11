@@ -1,7 +1,7 @@
 // Schema do banco (Drizzle). Cada story adiciona as suas tabelas aqui, conforme a seção Técnica da spec.
 // Depois de mudar: `npm run db:generate` cria a migração em ./drizzle (commitada junto).
 import { sql } from "drizzle-orm";
-import { boolean, check, index, pgTable, text, timestamp, unique } from "drizzle-orm/pg-core";
+import { boolean, check, index, pgTable, primaryKey, text, timestamp, unique } from "drizzle-orm/pg-core";
 
 const criadoEm = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const atualizadoEm = () =>
@@ -121,6 +121,22 @@ export const projeto = pgTable(
     unique("projeto_cliente_nome_chave_unique").on(t.clienteId, t.nomeChave).nullsNotDistinct(),
     check("projeto_nome_chave_check", sql`${t.nomeChave} <> ''`),
   ],
+);
+
+// #16 — Alocação: quem atua em cada projeto. PK composta: a mesma pessoa não entra duas vezes. Remover apaga a
+// linha; as horas já apontadas (#20) guardam o próprio projeto_id e pessoa_id.
+export const alocacao = pgTable(
+  "alocacao",
+  {
+    projetoId: text("projeto_id")
+      .notNull()
+      .references(() => projeto.id),
+    pessoaId: text("pessoa_id")
+      .notNull()
+      .references(() => user.id),
+    createdAt: criadoEm(),
+  },
+  (t) => [primaryKey({ columns: [t.projetoId, t.pessoaId] }), index("alocacao_pessoa_id_idx").on(t.pessoaId)],
 );
 
 export const verification = pgTable("verification", {
