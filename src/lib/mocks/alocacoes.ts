@@ -1,4 +1,4 @@
-// Protótipo da #16 (alocar profissionais no projeto). O /fsf:dev troca por dados reais e apaga este arquivo.
+// Simulação da #16 (alocar profissionais no projeto): só alimenta /projetos/[id]?estado= fora da produção.
 // Os projetos são os de src/lib/mocks/projetos.ts; as pessoas, o time do Estúdio Paineira.
 import { PESSOA_DO_PROTOTIPO } from "@/lib/prototipo";
 import type { Alocacao } from "@/lib/types/alocacao";

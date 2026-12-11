@@ -201,7 +201,7 @@ export function TelaProjetos({
 }
 
 // Um livro-caixa só: o cabeçalho das colunas uma vez e uma linha de seção por cliente. Na simulação, o nome leva à
-// página do projeto (#16) e cada linha tem o menu com "Arquivar projeto" (#17).
+// página do projeto (#16) e, na simulação, cada linha tem o menu com "Arquivar projeto" (#17).
 function TabelaPorCliente({
   clientes,
   projetos,
@@ -238,13 +238,12 @@ function TabelaPorCliente({
       {lista.map((p) => (
         <TableRow key={p.id}>
           <TableCell className="font-medium whitespace-normal">
-            {simulado ? (
-              <Link href={linkDaSimulacao(`/projetos/${encodeURIComponent(p.id)}`, true)} className="underline-offset-4 hover:underline">
-                {p.nome}
-              </Link>
-            ) : (
-              p.nome
-            )}
+            <Link
+              href={linkDaSimulacao(`/projetos/${encodeURIComponent(p.id)}`, simulado)}
+              className="underline-offset-4 hover:underline"
+            >
+              {p.nome}
+            </Link>
           </TableCell>
           <TableCell className="text-right font-mono tabular-nums text-muted-foreground">{p.cadastradoEm}</TableCell>
           {simulado && (
