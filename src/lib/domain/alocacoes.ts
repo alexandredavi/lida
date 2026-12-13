@@ -6,7 +6,16 @@ import { alocacao, cliente, projeto, user } from "@/db/schema";
 
 export type PapelDaPessoa = "gestor" | "profissional";
 export type ProjetoComPessoas = {
-  projeto: { id: string; nome: string; createdAt: Date; clienteId: string | null; clienteNome: string | null };
+  projeto: {
+    id: string;
+    nome: string;
+    createdAt: Date;
+    clienteId: string | null;
+    clienteNome: string | null;
+    // #17: arquivado some das escolhas, mas a página segue abrindo.
+    arquivadoEm: Date | null;
+    clienteArquivadoEm: Date | null;
+  };
   pessoas: { id: string; nome: string; papel: PapelDaPessoa; ativo: boolean; alocadaEm: Date }[];
 };
 export type PessoaParaAlocar = { id: string; nome: string; papel: PapelDaPessoa };
@@ -98,6 +107,8 @@ export async function obterProjetoComPessoas(db: Db, projetoId: string): Promise
       createdAt: projeto.createdAt,
       clienteId: projeto.clienteId,
       clienteNome: cliente.nome,
+      arquivadoEm: projeto.arquivadoEm,
+      clienteArquivadoEm: cliente.arquivadoEm,
     })
     .from(projeto)
     .leftJoin(cliente, eq(cliente.id, projeto.clienteId))

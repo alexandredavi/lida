@@ -85,6 +85,8 @@ async function Conteudo({ params, searchParams }: Pick<PageProps<"/projetos/[id]
   const dados = await obterProjetoComPessoas(db, id);
   if (!dados) notFound();
   const podeAlocar = pessoa.papel === "gestor";
+  // #17: só o gestor vê os arquivados.
+  if (!podeAlocar && dados.projeto.arquivadoEm) notFound();
   const opcoes = podeAlocar ? await listarPessoasParaAlocar(db, id) : [];
   return (
     <TelaProjeto
@@ -93,8 +95,17 @@ async function Conteudo({ params, searchParams }: Pick<PageProps<"/projetos/[id]
         clienteId: dados.projeto.clienteId,
         nome: dados.projeto.nome,
         cadastradoEm: dataCompleta(dados.projeto.createdAt),
+        arquivadoEm: dados.projeto.arquivadoEm ? dataCompleta(dados.projeto.arquivadoEm) : undefined,
       }}
-      cliente={dados.projeto.clienteId ? { id: dados.projeto.clienteId, nome: dados.projeto.clienteNome ?? "" } : null}
+      cliente={
+        dados.projeto.clienteId
+          ? {
+              id: dados.projeto.clienteId,
+              nome: dados.projeto.clienteNome ?? "",
+              arquivadoEm: dados.projeto.clienteArquivadoEm ? dataCompleta(dados.projeto.clienteArquivadoEm) : undefined,
+            }
+          : null
+      }
       pessoas={dados.pessoas.map((p) => ({
         id: p.id,
         nome: p.nome,

@@ -64,16 +64,28 @@ async function Conteudo({ params, searchParams }: Pick<PageProps<"/clientes/[id]
   if (!pessoa) throw new Error("Sessão ausente: o layout deveria ter redirecionado para /entrar.");
   const dados = await obterClienteComProjetos(await getDb(), id);
   if (!dados) notFound();
+  // #17: só o gestor vê os arquivados; para o profissional, cliente arquivado é como se não existisse.
+  const gestor = pessoa.papel === "gestor";
+  if (!gestor && dados.arquivadoEm) notFound();
   return (
     <TelaCliente
-      cliente={{ id: dados.id, nome: dados.nome, cadastradoEm: dataCompleta(dados.createdAt) }}
-      projetos={dados.projetos.map((p) => ({
-        id: p.id,
-        clienteId: dados.id,
-        nome: p.nome,
-        cadastradoEm: dataCompleta(p.createdAt),
-      }))}
-      podeCadastrar={pessoa.papel === "gestor"}
+      cliente={{
+        id: dados.id,
+        nome: dados.nome,
+        cadastradoEm: dataCompleta(dados.createdAt),
+        arquivadoEm: dados.arquivadoEm ? dataCompleta(dados.arquivadoEm) : undefined,
+      }}
+      projetos={dados.projetos
+        .filter((p) => gestor || !p.arquivadoEm)
+        .map((p) => ({
+          id: p.id,
+          clienteId: dados.id,
+          nome: p.nome,
+          cadastradoEm: dataCompleta(p.createdAt),
+          arquivadoEm: p.arquivadoEm ? dataCompleta(p.arquivadoEm) : undefined,
+          arquivadoComCliente: p.arquivadoComCliente || undefined,
+        }))}
+      podeCadastrar={gestor}
     />
   );
 }

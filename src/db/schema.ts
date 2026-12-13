@@ -98,6 +98,8 @@ export const cliente = pgTable(
     id: text("id").primaryKey(),
     nome: text("nome").notNull(),
     nomeChave: text("nome_chave").notNull(),
+    // #17 — data do arquivamento; null enquanto o cliente está ativo.
+    arquivadoEm: timestamp("arquivado_em", { withTimezone: true }),
     createdAt: criadoEm(),
   },
   (t) => [
@@ -115,11 +117,15 @@ export const projeto = pgTable(
     clienteId: text("cliente_id").references(() => cliente.id),
     nome: text("nome").notNull(),
     nomeChave: text("nome_chave").notNull(),
+    // #17 — data do arquivamento (null = ativo) e se foi arquivado junto com o cliente.
+    arquivadoEm: timestamp("arquivado_em", { withTimezone: true }),
+    arquivadoComCliente: boolean("arquivado_com_cliente").notNull().default(false),
     createdAt: criadoEm(),
   },
   (t) => [
     unique("projeto_cliente_nome_chave_unique").on(t.clienteId, t.nomeChave).nullsNotDistinct(),
     check("projeto_nome_chave_check", sql`${t.nomeChave} <> ''`),
+    check("projeto_arquivado_com_cliente_check", sql`${t.arquivadoComCliente} = false or ${t.arquivadoEm} is not null`),
   ],
 );
 

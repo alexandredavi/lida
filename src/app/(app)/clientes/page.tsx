@@ -6,7 +6,7 @@ import { AvisoErroDaPagina } from "@/components/aviso-erro-da-pagina";
 import { ClientesCarregando, TelaClientes } from "@/components/clientes/tela-clientes";
 import { buttonVariants } from "@/components/ui/button";
 import { getDb } from "@/db";
-import { listarClientes } from "@/lib/domain/clientes";
+import { listarClientesComProjetos } from "@/lib/domain/projetos";
 import { dataCompleta } from "@/lib/formato";
 import { lerFiltro } from "@/components/projetos/simulacao";
 import { CLIENTES_SIMULADOS } from "@/lib/mocks/clientes";
@@ -14,6 +14,7 @@ import { PROJETOS_SIMULADOS } from "@/lib/mocks/projetos";
 import { prototipoSemLoginPermitido } from "@/lib/prototipo";
 import { obterPessoaAtual } from "@/lib/sessao";
 import type { Cliente } from "@/lib/types/cliente";
+import type { Projeto } from "@/lib/types/projeto";
 
 export const metadata: Metadata = { title: "Clientes · Lida" };
 
@@ -58,7 +59,28 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/clientes">, "searchPa
 
   const pessoa = await obterPessoaAtual();
   if (!pessoa) throw new Error("Sessão ausente: o layout deveria ter redirecionado para /entrar.");
-  const lista = await listarClientes(await getDb());
-  const clientes: Cliente[] = lista.map((c) => ({ id: c.id, nome: c.nome, cadastradoEm: dataCompleta(c.createdAt) }));
-  return <TelaClientes clientes={clientes} podeCadastrar={pessoa.papel === "gestor"} />;
+  // #17: só o gestor vê os arquivados. A tela também precisa dos projetos: a confirmação de arquivar diz quais vão
+  // junto, e a aba Arquivados mostra os que foram com o cliente.
+  const gestor = pessoa.papel === "gestor";
+  const { clientes: lista } = await listarClientesComProjetos(await getDb());
+  const visiveis = lista.filter((c) => gestor || !c.arquivadoEm);
+  const clientes: Cliente[] = visiveis.map((c) => ({
+    id: c.id,
+    nome: c.nome,
+    cadastradoEm: dataCompleta(c.createdAt),
+    arquivadoEm: c.arquivadoEm ? dataCompleta(c.arquivadoEm) : undefined,
+  }));
+  const projetos: Projeto[] = gestor
+    ? visiveis.flatMap((c) =>
+        c.projetos.map((p) => ({
+          id: p.id,
+          clienteId: c.id,
+          nome: p.nome,
+          cadastradoEm: dataCompleta(p.createdAt),
+          arquivadoEm: p.arquivadoEm ? dataCompleta(p.arquivadoEm) : undefined,
+          arquivadoComCliente: p.arquivadoComCliente || undefined,
+        })),
+      )
+    : [];
+  return <TelaClientes clientes={clientes} projetos={projetos} podeCadastrar={gestor} filtroInicial={lerFiltro(filtro)} />;
 }

@@ -8,6 +8,10 @@ import {
   type ResultadoAlocar,
   type ResultadoRemover,
 } from "@/app/(app)/projetos/[id]/actions";
+import {
+  arquivarProjeto as arquivarProjetoNoServidor,
+  desarquivarProjeto as desarquivarProjetoNoServidor,
+} from "@/app/(app)/projetos/actions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,6 +23,7 @@ import type { Papel } from "@/lib/types/acesso";
 import type { OpcaoDePessoa, PessoaDoProjeto } from "@/lib/types/alocacao";
 import type { Cliente } from "@/lib/types/cliente";
 import type { Projeto } from "@/lib/types/projeto";
+import { useAcaoDeArquivo } from "./arquivo";
 import { linkDaSimulacao, TabelaCarregando } from "./comum";
 import { arquivarProjeto, desarquivarProjeto, hoje } from "./simulacao";
 
@@ -32,8 +37,9 @@ function porNome<T extends { nome: string }>(lista: T[]): T[] {
 }
 
 // A página de um projeto: quem atua nele (#16) e o arquivo (#17). `pessoas` e `opcoes` já chegam em ordem
-// alfabética (do banco). `simulado` (só com ?estado= fora da produção): alocar, remover e arquivar são em memória e
-// não tocam o banco; o arquivo só existe na simulação até a #17.
+// alfabética (do banco). Arquivado, o projeto fica só para leitura (#17); só o gestor (`podeAlocar`) arquiva e
+// desarquiva. `simulado` (só com ?estado= fora da produção): alocar, remover e arquivar são em memória e não tocam o
+// banco.
 export function TelaProjeto({
   projeto: projetoInicial,
   cliente,
@@ -49,12 +55,14 @@ export function TelaProjeto({
   podeAlocar: boolean;
   simulado?: boolean;
 }) {
-  const [projeto, setProjeto] = useState(projetoInicial);
+  const [projetoSim, setProjetoSim] = useState(projetoInicial);
   const [pessoasSim, setPessoasSim] = useState(pessoasDaPagina);
   const [opcoesSim, setOpcoesSim] = useState(opcoesDaPagina);
-  const [avisoSim, setAvisoSim] = useState("");
+  const { aviso: avisoArquivo, erro: erroArquivo, pendente, setAviso: setAvisoArquivo, limpar, rodar } =
+    useAcaoDeArquivo();
 
-  const arquivado = simulado && Boolean(projeto.arquivadoEm);
+  const projeto = simulado ? projetoSim : projetoInicial;
+  const arquivado = Boolean(projeto.arquivadoEm);
   // Projeto de cliente arquivado só volta com o cliente (desarquivarCliente traz os projetos arquivados com ele).
   const presoAoCliente = arquivado && Boolean(cliente?.arquivadoEm);
   const pessoas = simulado ? pessoasSim : pessoasDaPagina;
@@ -97,25 +105,38 @@ export function TelaProjeto({
   }
 
   function arquivar() {
-    setProjeto((p) => arquivarProjeto([p], p.id, hoje())[0]);
-    setAvisoSim(`${projeto.nome} foi arquivado. Ele sai das escolhas de apontamento e continua nos relatórios.`);
+    const frase = (nome: string) => `${nome} foi arquivado. Ele sai das escolhas de apontamento e continua nos relatórios.`;
     setUltimo("arquivo");
+    if (!simulado) {
+      rodar(() => arquivarProjetoNoServidor(projeto.id), (r: { nome: string }) => frase(r.nome));
+      return;
+    }
+    limpar();
+    setProjetoSim((p) => arquivarProjeto([p], p.id, hoje())[0]);
+    setAvisoArquivo(frase(projeto.nome));
   }
 
   function desarquivar() {
-    setProjeto((p) => desarquivarProjeto([p], p.id)[0]);
-    setAvisoSim(`${projeto.nome} voltou para os projetos ativos.`);
+    const frase = (nome: string) => `${nome} voltou para os projetos ativos.`;
     setUltimo("arquivo");
+    if (!simulado) {
+      rodar(() => desarquivarProjetoNoServidor(projeto.id), (r: { nome: string }) => frase(r.nome));
+      return;
+    }
+    limpar();
+    setProjetoSim((p) => desarquivarProjeto([p], p.id)[0]);
+    setAvisoArquivo(frase(projeto.nome));
   }
 
   let aviso = "";
-  if (ultimo === "arquivo") aviso = avisoSim;
+  if (ultimo === "arquivo") aviso = avisoArquivo;
   else if (ultimo === "alocar" && resultadoAlocar?.ok) {
     aviso = `${resultadoAlocar.pessoaNome} agora está em ${resultadoAlocar.projetoNome} e já pode apontar horas aqui.`;
   } else if (ultimo === "remover" && resultadoRemover?.ok) {
     aviso = `${resultadoRemover.pessoaNome} saiu de ${resultadoRemover.projetoNome}. As horas já apontadas continuam no histórico.`;
   }
-  const erroRemover = ultimo === "remover" && resultadoRemover && !resultadoRemover.ok ? resultadoRemover.erro : "";
+  let erroRemover = ultimo === "remover" && resultadoRemover && !resultadoRemover.ok ? resultadoRemover.erro : "";
+  if (ultimo === "arquivo") erroRemover = erroArquivo;
 
   return (
     <div className="flex max-w-3xl flex-col gap-8">
@@ -146,8 +167,8 @@ export function TelaProjeto({
             <span className="font-mono tabular-nums">{projeto.cadastradoEm}</span>
           </p>
         </div>
-        {simulado && !arquivado && (
-          <Button variant="outline" onClick={arquivar} className="self-start sm:self-auto">
+        {podeAlocar && !arquivado && (
+          <Button variant="outline" onClick={arquivar} disabled={pendente} className="self-start sm:self-auto">
             Arquivar projeto
           </Button>
         )}
@@ -177,13 +198,17 @@ export function TelaProjeto({
             </p>
             {presoAoCliente && cliente ? (
               <Link
-                href={linkDaSimulacao(`/clientes/${encodeURIComponent(cliente.id)}`, true)}
+                href={linkDaSimulacao(`/clientes/${encodeURIComponent(cliente.id)}`, simulado)}
                 className="text-foreground underline underline-offset-4"
               >
                 Abrir {cliente.nome}
               </Link>
             ) : (
-              <Button onClick={desarquivar}>Desarquivar projeto</Button>
+              podeAlocar && (
+                <Button onClick={desarquivar} disabled={pendente}>
+                  Desarquivar projeto
+                </Button>
+              )
             )}
           </AlertDescription>
         </Alert>

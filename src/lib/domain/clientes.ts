@@ -56,10 +56,11 @@ export async function cadastrarCliente(
   return { ok: false, erro: "nome-repetido", nome: existente?.nome ?? nome };
 }
 
-// Em ordem alfabética sem depender de acento ou caixa; lista vazia quando não há cliente.
-export async function listarClientes(db: Db): Promise<ClienteCadastrado[]> {
+// Em ordem alfabética sem depender de acento ou caixa; lista vazia quando não há cliente. Devolve ativos e
+// arquivados (#17: `arquivadoEm` null = ativo); quem separa em abas é a tela.
+export async function listarClientes(db: Db): Promise<(ClienteCadastrado & { arquivadoEm: Date | null })[]> {
   return db
-    .select({ id: cliente.id, nome: cliente.nome, createdAt: cliente.createdAt })
+    .select({ id: cliente.id, nome: cliente.nome, createdAt: cliente.createdAt, arquivadoEm: cliente.arquivadoEm })
     .from(cliente)
     .orderBy(asc(cliente.nomeChave), asc(cliente.id));
 }

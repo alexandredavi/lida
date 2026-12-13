@@ -2,6 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
+import {
+  arquivarCliente as arquivarClienteNoDominio,
+  desarquivarCliente as desarquivarClienteNoDominio,
+} from "@/lib/domain/arquivo";
 import { cadastrarCliente as cadastrarClienteNoDominio, NOME_CLIENTE_MAXIMO, normalizarNomeCliente } from "@/lib/domain/clientes";
 import { obterPessoaAtual } from "@/lib/sessao";
 import type { ResultadoAcao } from "@/lib/types/acesso";
@@ -43,4 +47,61 @@ export async function cadastrarCliente(
 
   revalidatePath("/clientes");
   return { ok: true, nome: resultado.cliente.nome };
+}
+
+// Arquivar e desarquivar (#17): chamadas por onClick (useTransition), não por formulário. `projetos` é quantos
+// projetos foram junto.
+export type MotivoArquivarCliente = "sem-permissao" | "inexistente" | "servico";
+export type ResultadoArquivarCliente = ResultadoAcao<MotivoArquivarCliente, { nome: string; projetos: number }>;
+
+function falhaArquivo(motivo: MotivoArquivarCliente, erro: string): ResultadoArquivarCliente {
+  return { ok: false, motivo, erro };
+}
+
+function avisarTelas(clienteId: string) {
+  revalidatePath("/clientes");
+  revalidatePath("/projetos");
+  revalidatePath(`/clientes/${clienteId}`);
+}
+
+export async function arquivarCliente(clienteId: string): Promise<ResultadoArquivarCliente> {
+  const pessoa = await obterPessoaAtual();
+  if (!pessoa || pessoa.papel !== "gestor") {
+    return falhaArquivo("sem-permissao", "Só gestores podem arquivar clientes.");
+  }
+  let resultado;
+  try {
+    resultado = await arquivarClienteNoDominio(await getDb(), { clienteId, porId: pessoa.id, agora: new Date() });
+  } catch (erro) {
+    console.error("Falha ao arquivar o cliente", erro);
+    return falhaArquivo("servico", "Não foi possível arquivar agora. Nada foi alterado; tente de novo.");
+  }
+  if (!resultado.ok) {
+    if (resultado.erro === "sem-permissao") return falhaArquivo("sem-permissao", "Só gestores podem arquivar clientes.");
+    return falhaArquivo("inexistente", "Esse cliente não existe mais.");
+  }
+  avisarTelas(clienteId);
+  return { ok: true, nome: resultado.nome, projetos: resultado.projetosArquivados };
+}
+
+export async function desarquivarCliente(clienteId: string): Promise<ResultadoArquivarCliente> {
+  const pessoa = await obterPessoaAtual();
+  if (!pessoa || pessoa.papel !== "gestor") {
+    return falhaArquivo("sem-permissao", "Só gestores podem desarquivar clientes.");
+  }
+  let resultado;
+  try {
+    resultado = await desarquivarClienteNoDominio(await getDb(), { clienteId, porId: pessoa.id });
+  } catch (erro) {
+    console.error("Falha ao desarquivar o cliente", erro);
+    return falhaArquivo("servico", "Não foi possível desarquivar agora. Nada foi alterado; tente de novo.");
+  }
+  if (!resultado.ok) {
+    if (resultado.erro === "sem-permissao") {
+      return falhaArquivo("sem-permissao", "Só gestores podem desarquivar clientes.");
+    }
+    return falhaArquivo("inexistente", "Esse cliente não existe mais.");
+  }
+  avisarTelas(clienteId);
+  return { ok: true, nome: resultado.nome, projetos: resultado.projetosDesarquivados };
 }
