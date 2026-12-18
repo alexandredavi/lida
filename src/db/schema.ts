@@ -1,7 +1,7 @@
 // Schema do banco (Drizzle). Cada story adiciona as suas tabelas aqui, conforme a seção Técnica da spec.
 // Depois de mudar: `npm run db:generate` cria a migração em ./drizzle (commitada junto).
 import { sql } from "drizzle-orm";
-import { boolean, check, index, pgTable, primaryKey, text, timestamp, unique } from "drizzle-orm/pg-core";
+import { boolean, check, date, index, integer, pgTable, primaryKey, text, timestamp, unique } from "drizzle-orm/pg-core";
 
 const criadoEm = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const atualizadoEm = () =>
@@ -143,6 +143,36 @@ export const alocacao = pgTable(
     createdAt: criadoEm(),
   },
   (t) => [primaryKey({ columns: [t.projetoId, t.pessoaId] }), index("alocacao_pessoa_id_idx").on(t.pessoaId)],
+);
+
+// #18 — Valor hora: uma linha por valor (pago ou cobrado) de uma pessoa num projeto, com o dia em que passa a
+// valer. O fim do período não é guardado: é a véspera do próximo valor do mesmo tipo. Sem FK para `alocacao`:
+// remover e realocar a pessoa não apaga o histórico. Dois valores do mesmo tipo não começam no mesmo dia.
+export const valorHora = pgTable(
+  "valor_hora",
+  {
+    id: text("id").primaryKey(),
+    projetoId: text("projeto_id")
+      .notNull()
+      .references(() => projeto.id),
+    pessoaId: text("pessoa_id")
+      .notNull()
+      .references(() => user.id),
+    tipo: text("tipo").notNull(),
+    centavos: integer("centavos").notNull(),
+    aPartirDe: date("a_partir_de", { mode: "string" }).notNull(),
+    criadoPorId: text("criado_por_id")
+      .notNull()
+      .references(() => user.id),
+    createdAt: criadoEm(),
+  },
+  (t) => [
+    check("valor_hora_tipo_check", sql`${t.tipo} in ('pago', 'cobrado')`),
+    check("valor_hora_centavos_check", sql`${t.centavos} > 0 and ${t.centavos} <= 10000000`),
+    unique("valor_hora_vigencia_unique").on(t.projetoId, t.pessoaId, t.tipo, t.aPartirDe),
+    index("valor_hora_projeto_id_idx").on(t.projetoId),
+    index("valor_hora_pessoa_id_idx").on(t.pessoaId),
+  ],
 );
 
 export const verification = pgTable("verification", {

@@ -2,7 +2,7 @@
 issue: 18
 epic: 6
 slug: definir-valor-hora
-status: spec
+status: dev
 ---
 
 # #18 — Definir valor pago e cobrado
@@ -202,3 +202,9 @@ O fim de cada período **não é guardado**: é a véspera do próximo valor do 
 - Sem "Ajuste de teste para a spec técnica" no Design: nenhum teste de aceite existente muda. O link no nome da pessoa na tabela de `/projetos/[id]` não muda as asserções do `e2e/16-alocar-profissionais.spec.ts`, que olham a linha pelo texto e o botão Remover (se o nome virar link, a linha continua com o mesmo texto).
 - Preparação dos testes de aceite: Larissa, a profissional do reset, faz o papel da "Ana" do AC, e Acme/Portal são cadastrados pela UI, como nas #15 e #16. Nada acessa o banco direto, e o 404 da profissional é conferido por `page.goto` na URL da página dela, num contexto de navegador separado.
 - Um padrão novo em `docs/arquitetura.md`: erro por campo da action. A tabela `valor_hora` segue "Ligação N:N por chave composta" no espírito (consulta pelo par), mas com chave própria, porque a mesma pessoa tem vários valores no tempo; sem linha nova.
+
+### Notas de implementação
+- `valorEmVigor`, `valorProgramado` e `historico` no domínio recebem a lista de valores de uma pessoa (sem `pessoaId`), como a Técnica descreve. `src/components/projetos/valores.ts` mantém wrappers que filtram por `pessoaId` para as telas (que recebem os valores de várias pessoas) e a simulação.
+- Os textos de tela (erros por campo e o aviso de sucesso) ficam em `src/lib/textos-valor-hora.ts`, usados pela action e pela simulação, para as duas dizerem a mesma coisa. O domínio segue devolvendo só códigos.
+- O tudo-ou-nada do `INSERT … SELECT` usa condições globais (conflito dos tipos pedidos e projeto interno com cobrado) em vez de por linha, para nunca gravar um tipo e recusar o outro.
+- A simulação do protótipo (`?estado=`) segue com os mocks e uma cópia em memória (`registrarValoresSimulado`); com dados reais a tela usa a action `registrarValorHora`.
