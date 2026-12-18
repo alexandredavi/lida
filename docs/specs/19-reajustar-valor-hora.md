@@ -2,7 +2,7 @@
 issue: 19
 epic: 6
 slug: reajustar-valor-hora
-status: design
+status: spec
 ---
 
 # #19 — Reajustar valor a partir de uma data
@@ -88,6 +88,77 @@ A mesma rodada da #18 (veja lá): o histórico entrou nas capturas de padrão, v
 
 ## Técnica
 
-<!-- Preenchido por /fsf:spec: modelo de dados, contratos, regras, plano de testes, troca dos mocks, decisões. -->
+### Visão geral
+O reajuste é um valor novo com data nova na tabela `valor_hora`, a mesma da #18 (esta spec a define no mínimo que a #19 precisa; a #18 usa a mesma tabela e o mesmo domínio). O fim de cada período não é guardado: é calculado como a véspera do valor seguinte do mesmo tipo, então nunca há dois valores vigentes no mesmo dia. A story acrescenta ao registro o conflito de data (mesmo tipo, mesma pessoa, mesmo projeto, mesma data de início) e liga ao banco o Histórico e o reajuste programado ("Passa para … em …") de `/projetos/[id]/pessoas/[pessoaId]` e de `/projetos/[id]`. Registrar é um único comando SQL, tudo ou nada, só para gestor.
 
-_Pendente._
+### Modelo de dados
+| Tabela | Coluna | Tipo | Regras |
+|---|---|---|---|
+| `valor_hora` (nova) | `id` | text | PK |
+| | `projeto_id` | text | not null, FK para `projeto.id` (sem cascade) |
+| | `pessoa_id` | text | not null, FK para `user.id` (sem cascade) |
+| | `tipo` | text | not null, check `tipo in ('pago', 'cobrado')` |
+| | `centavos` | integer | not null, check `centavos > 0` |
+| | `a_partir_de` | date | not null (dia civil, sem fuso: é o primeiro dia em que o valor vale) |
+| | `created_at` | timestamptz | not null, default now (UTC) |
+| | (restrições) | | **único `(projeto_id, pessoa_id, tipo, a_partir_de)`** (`valor_hora_vigencia_unique`): barra o conflito do AC-19.2 até em corrida; índice `valor_hora_pessoa_idx` em `(pessoa_id, projeto_id)` para a leitura por pessoa. Sem FK para `alocacao`: remover e realocar a pessoa não apaga o histórico de valores (veja a #16) |
+| `projeto`, `user`, `alocacao` (existentes) | — | — | Sem mudança. |
+
+Migração só aditiva (tabela nova). Nenhuma coluna de "fim": o período encerrado é derivado.
+
+### Regras de negócio
+- `registrarValoresHora(db, { projetoId, pessoaId, pagoCentavos, cobradoCentavos, aPartirDe, porId })` em `src/lib/domain/valores-hora.ts` — um único `INSERT … SELECT … FROM (VALUES …)` com uma linha por tipo informado (`pagoCentavos` e/ou `cobradoCentavos`; `null` não grava), só se quem pede é gestor ativo, a pessoa está alocada no projeto e ativa, o projeto não está arquivado e o projeto tem cliente quando há `cobradoCentavos`, **e** `NOT EXISTS` de valor do mesmo tipo com a mesma `a_partir_de` para a pessoa no projeto. Uma data posterior, anterior ou entre dois valores não é conflito: o período anterior passa a terminar na véspera (AC-19.1). Se uma corrida bater no índice único, o erro `23505` é capturado e vira `conflito` (o comando falha inteiro: tudo ou nada). Sem linha gravada, uma leitura diz o motivo, nesta ordem: `sem-permissao`, `nao-alocada`, `pessoa-inativa`, `projeto-arquivado`, `sem-cobranca` (cobrado em projeto interno) e `conflito` com os tipos em conflito. Devolve `{ ok: true, gravados: { tipo, centavos }[], aPartirDe }` ou `{ ok: false, erro, tipos? }` (AC-19.1, AC-19.2)
+- `obterValoresDaPessoa(db, { projetoId, pessoaId, porId })` em `src/lib/domain/valores-hora.ts` — para o gestor ativo: todos os valores da pessoa no projeto (`id`, `tipo`, `centavos`, `aPartirDe` como `aaaa-mm-dd`, do mais antigo para o mais novo) mais o contexto da tela (projeto, cliente ou `null` no interno, pessoa com `ativo`, `alocadaEm`, `arquivado`). `null` se quem pede não é gestor ativo, o projeto não existe ou a pessoa não está alocada: a página responde 404 (AC-19.1)
+- `valoresDasPessoasDoProjeto(db, { projetoId, porId })` em `src/lib/domain/valores-hora.ts` — para o gestor ativo, os valores de todas as pessoas do projeto, para a tabela de `/projetos/[id]` calcular o valor em vigor e o reajuste programado; lista vazia para quem não é gestor (AC-19.1)
+- `montarHistorico(valores, tipo, dia)` em `src/lib/domain/valores-hora.ts` (pura) — do mais novo para o mais antigo; cada período termina na véspera do valor seguinte do mesmo tipo (`ate`, `null` sem seguinte) e a situação é `programado` (começa depois de `dia`), `em-vigor` ou `encerrado` (AC-19.1)
+- `valorEmVigor(valores, tipo, dia)` em `src/lib/domain/valores-hora.ts` (pura) — o valor de data mais recente que já começou até `dia`, ou `null` (AC-19.1)
+- `valorProgramado(valores, tipo, dia)` em `src/lib/domain/valores-hora.ts` (pura) — o próximo valor com `a_partir_de` depois de `dia`, para "Passa para … em …" (AC-19.1)
+- `lerReais(texto)` em `src/lib/domain/valores-hora.ts` (pura) — "84,50", "84,5", "84", "1.287,40" e "R$ 84,50" viram centavos; vazio, formato inválido e zero são motivos distintos (a mensagem do zero é da #18) (AC-19.1)
+- `lerData(texto)` em `src/lib/domain/valores-hora.ts` (pura) — `dd/mm/aaaa` ou 8 dígitos viram `aaaa-mm-dd`; `null` para data inexistente (31/02) (AC-19.1, AC-19.2)
+
+### Contratos
+- **Leitura de `/projetos/[id]/pessoas/[pessoaId]`:** `obterValoresDaPessoa(db, …)` → `page.tsx` (dentro de `<Suspense>`, `connection()` e `obterPessoaAtual()` antes de ler; padrão "Página real com simulação") → `TelaValorHora`, que calcula Em vigor, Programado e Histórico com as funções puras (`hoje` = `hojeIso()`). `null` chama `notFound()`. A tela deixa de importar `src/components/projetos/valores.ts` e passa a usar as funções de `src/lib/domain/valores-hora.ts` e as props de `src/lib/types/valor-hora.ts`.
+- **Leitura de `/projetos/[id]`:** `valoresDasPessoasDoProjeto(db, …)` → `TelaProjeto`, só para o gestor; a linha de Pago/h e Cobrado/h mostra o reajuste programado em letra menor.
+- **Server action** `registrarValorHora(anterior, formData)` em `src/app/(app)/projetos/[id]/pessoas/[pessoaId]/actions.ts` (campos `projetoId`, `pessoaId` ocultos, `pago`, `cobrado`, `data`) → `ResultadoAcao<MotivoRegistrar, { gravados: …; aPartirDe: string }>` com `useActionState`; lê a sessão antes de tudo, interpreta com `lerReais` e `lerData`, chama `registrarValoresHora` e no sucesso faz `revalidatePath` da página da pessoa e de `/projetos/<id>`. Um erro de campo traz o campo (`pago`, `cobrado`, `data`) para a tela pôr a mensagem junto dele. Erros:
+  - `sem-permissao`: "Só gestores podem registrar valor hora."
+  - `data` inválida: "Informe a data no formato dd/mm/aaaa, como 01/02/2027."
+  - `conflito` (AC-19.2), no campo do tipo: "Já existe valor pago vigente a partir de 01/02/2027. Escolha outra data." (ou "valor cobrado")
+  - `nao-alocada`: "Essa pessoa não está mais neste projeto."
+  - `pessoa-inativa` e `projeto-arquivado`: "Pessoa inativa ou projeto arquivado: os valores ficam só para consulta."
+  - `servico`: "Não foi possível registrar agora. Nada foi alterado; tente de novo."
+  - Sucesso: "Registrado: valor pago de R$ 90,00 a partir de 01/02/2027. As horas de antes dessa data não mudam." (AC-19.1)
+  - As mensagens de valor zero ou em branco são da #18.
+
+### Troca dos mocks
+| Mock do protótipo | Vira |
+|---|---|
+| `VALORES_HORA_SIMULADOS` (`src/lib/mocks/valores-hora.ts`) | Dados de `obterValoresDaPessoa` e `valoresDasPessoasDoProjeto`; o mock fica só para `?estado=` (modo protótipo, nunca em produção) |
+| `valorEmVigor`, `valorProgramado`, `historico`, `lerReais`, `lerData` (`src/components/projetos/valores.ts`) | `valorEmVigor`, `valorProgramado`, `montarHistorico`, `lerReais`, `lerData` do domínio; o `valores.ts` fica só com o que a simulação ainda usa (`registrarValores` em memória, `avisoDoRegistro`) e some quando a simulação sair |
+| `registrarValores` em memória de `TelaValorHora` | A action `registrarValorHora`; a simulação (`?estado=` + `prototipoSemLoginPermitido()`) segue em memória |
+| `notFound()` em produção na página da pessoa | Sai: a página é real; fica o `notFound()` de `null` (sem permissão, projeto ou alocação inexistente) |
+| `tela-valor-hora.tsx` com a regra de conflito embutida | A regra do conflito é só do domínio (o índice único e o `NOT EXISTS`); a tela só mostra a mensagem que a action devolve |
+
+### Estados reais
+| Estado | Como aparece com dados reais |
+|---|---|
+| Vazio | Pessoa alocada sem nenhum valor: o Histórico diz "Nenhum valor registrado para {pessoa} em {projeto}…" e o botão é Definir valor hora (texto do Design) |
+| Carregando | `ValorHoraCarregando` no fallback do `<Suspense>` da página |
+| Erro | Falha de leitura cai em `src/app/(app)/error.tsx` (`AvisoErroDaPagina`); falha da action vira a mensagem `servico` junto do formulário. Sem permissão, projeto ou alocação: 404 do Next |
+
+### Plano de testes
+| AC | Teste de aceite (`e2e/19-reajustar-valor-hora.spec.ts`) | Como preparar o "Dado" | Unidade (Vitest) |
+|---|---|---|---|
+| AC-19.1 | `AC-19.1 — Registra reajuste`: na página de valor hora de Larissa no Portal, preenche Valor pago por hora 90,00 e A partir de 01/02/2027, clica em Registrar valor, confere o `role=status` "Registrado: valor pago de R$ 90,00 a partir de 01/02/2027" e, na tabela do Histórico, a linha do R$ 80,00 com "01/12/2026 a 31/01/2027" e a do R$ 90,00 com "a partir de 01/02/2027" | Entrar como gestor do reset (`LIDA_GESTOR_*`), cadastrar o projeto Portal em `/projetos` pela UI, alocar Larissa (`LIDA_PROFISSIONAL_*`), abrir o nome dela e definir o valor pago de 80,00 a partir de 01/12/2026 pelo formulário (da #18). As datas são fixas: não depende do relógio | `registrarValoresHora` (grava um tipo ou os dois; data posterior encerra o anterior na véspera; data anterior e entre dois valores aceitas; `sem-permissao`, `nao-alocada`, `pessoa-inativa`, `projeto-arquivado`, `sem-cobranca`), `obterValoresDaPessoa` (ordem, `null` para não gestor/sem alocação), `valoresDasPessoasDoProjeto`, `montarHistorico` (véspera, situações), `valorEmVigor`, `valorProgramado`, `lerReais`, `lerData` em `src/lib/domain/valores-hora.test.ts` |
+| AC-19.2 | `AC-19.2 — Mesma data em conflito`: registra o valor pago de 80,00 a partir de 01/02/2027 e tenta de novo o mesmo tipo e data; confere o `role=alert` "Já existe valor pago vigente a partir de 01/02/2027" e que o Histórico continua com uma linha só desse valor | Como no AC-19.1, registrando pela UI o primeiro valor com a data do cenário | `registrarValoresHora` (`conflito` por tipo; com os dois tipos e só um em conflito nada é gravado; a mesma data em tipo diferente não conflita; outra pessoa e outro projeto com a mesma data não conflitam; o índice único barra a corrida com `23505`) |
+
+### Decisões e riscos
+- **Dependência da #18:** a página, o formulário e a tabela de pessoas nascem na #18; a #19 só acrescenta o conflito, o reajuste programado e o Histórico. A tabela `valor_hora` e `registrarValoresHora` são as mesmas nas duas specs. Se a #19 for desenvolvida primeiro, o dev cria a tabela, o registro e a página com a parte mínima do formulário; a #18 então só acrescenta a validação do valor zero. O teste da #19 usa o formulário como "Dado" (um valor pago inicial registrado pela UI).
+- Período de fim calculado, nunca guardado — o Design decide e a spec mantém: com `a_partir_de` único por tipo, nunca há dois vigentes na mesma data. Alternativa de guardar `ate`: exigiria atualizar a linha anterior no mesmo comando, sem ganho.
+- Data de vigência em `date`, sem fuso (escolha do Mr. Whiz) — é um dia civil escolhido pela gestora, e "hoje" é calculado em `America/Sao_Paulo` por `hojeIso()`; alternativa: `timestamptz` à meia-noite de São Paulo, que arrisca virar o dia em UTC.
+- Data anterior ao primeiro valor ou entre dois valores é aceita e entra no lugar certo do histórico (escolha do Mr. Whiz) — o Design deixa em aberto se avisa ou barra mês fechado; como o fechamento (#24) ainda não existe, nada tem a barrar agora. **Risco para a #24:** o reajuste retroativo muda o valor de horas já apontadas; a spec da #24 decide se `registrarValoresHora` passa a recusar data dentro de mês fechado, e este é o único ponto a mudar. Alternativa: barrar toda data anterior a hoje, o que impediria registrar o primeiro valor da #18 de 01/12/2026.
+- Registrar é um único `INSERT … SELECT … WHERE NOT EXISTS` (sem transação, Neon HTTP); o `23505` da corrida falha o comando inteiro, então os dois tipos nunca ficam pela metade. Não há `ON CONFLICT DO NOTHING`, que gravaria um tipo e pularia o outro.
+- Corrigir ou excluir um valor errado continua fora desta story (item em aberto da #18): a mensagem do conflito não oferece trocar o valor, e a decisão fica para a spec da #18 ou uma story nova.
+- A barreira é o servidor: `registrarValoresHora` e as leituras recusam quem não é gestor ativo pelo `WHERE EXISTS`/`null`, não só a tela escondida (a regra de acesso da #18). O profissional recebe 404 na página.
+- Funções puras (`lerReais`, `lerData`, `montarHistorico`, `valorEmVigor`, `valorProgramado`) ficam em `src/lib/domain/valores-hora.ts` para a tela e a action usarem a mesma regra; a tela só importa as puras.
+- Sem "Ajuste de teste para a spec técnica" no Design: nenhum teste de aceite existente muda.
+- Padrão novo em `docs/arquitetura.md`: vigência por data de início com fim calculado.
