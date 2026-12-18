@@ -24,11 +24,11 @@ import type { OpcaoDePessoa, PessoaDoProjeto } from "@/lib/types/alocacao";
 import type { Cliente } from "@/lib/types/cliente";
 import type { Projeto } from "@/lib/types/projeto";
 import type { TipoDeValor, ValorHora } from "@/lib/types/valor-hora";
+import { valorEmVigor, valorProgramado } from "@/lib/domain/valores-hora";
 import { dataDoIso, reais } from "@/lib/formato";
 import { useAcaoDeArquivo } from "./arquivo";
 import { linkDaSimulacao, TabelaCarregando } from "./comum";
 import { arquivarProjeto, desarquivarProjeto, hoje } from "./simulacao";
-import { valorEmVigor, valorProgramado } from "./valores";
 
 const PAPEL: Record<Papel, string> = { gestor: "Gestor", profissional: "Profissional" };
 
@@ -80,8 +80,9 @@ export function TelaProjeto({
   // #18: as colunas de valor só existem para o gestor. Projeto interno não cobra de ninguém: só o valor pago.
   const comValores = podeAlocar && valores !== undefined;
   const tipos: TipoDeValor[] = cliente ? ["pago", "cobrado"] : ["pago"];
+  const valoresDe = (pessoaId: string) => (valores ?? []).filter((v) => v.pessoaId === pessoaId);
   const faltas = (pessoaId: string) =>
-    tipos.filter((tipo) => !valorEmVigor(valores ?? [], pessoaId, tipo, diaDeHoje));
+    tipos.filter((tipo) => !valorEmVigor(valoresDe(pessoaId), tipo, diaDeHoje));
   const semValor = comValores ? pessoas.filter((p) => faltas(p.id).length > 0).length : 0;
 
   const simularAlocar: AcaoAlocar = async (_anterior, formData) => {
@@ -330,7 +331,7 @@ export function TelaProjeto({
                     {comValores && (
                       <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground sm:hidden">
                         {tipos.map((tipo) => {
-                          const v = valorEmVigor(valores ?? [], pessoa.id, tipo, diaDeHoje);
+                          const v = valorEmVigor(valoresDe(pessoa.id), tipo, diaDeHoje);
                           return (
                             <span key={tipo} className="whitespace-nowrap">
                               {tipo === "pago" ? "Pago/h" : "Cobrado/h"}{" "}
@@ -348,8 +349,8 @@ export function TelaProjeto({
                     tipos.map((tipo) => (
                       <CelulaDeValor
                         key={tipo}
-                        emVigor={valorEmVigor(valores ?? [], pessoa.id, tipo, diaDeHoje)}
-                        programado={valorProgramado(valores ?? [], pessoa.id, tipo, diaDeHoje)}
+                        emVigor={valorEmVigor(valoresDe(pessoa.id), tipo, diaDeHoje)}
+                        programado={valorProgramado(valoresDe(pessoa.id), tipo, diaDeHoje)}
                       />
                     ))}
                   <TableCell

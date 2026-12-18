@@ -2,7 +2,7 @@
 issue: 19
 epic: 6
 slug: reajustar-valor-hora
-status: spec
+status: dev
 ---
 
 # #19 — Reajustar valor a partir de uma data
@@ -162,3 +162,8 @@ Migração só aditiva (tabela nova). Nenhuma coluna de "fim": o período encerr
 - Funções puras (`lerReais`, `lerData`, `montarHistorico`, `valorEmVigor`, `valorProgramado`) ficam em `src/lib/domain/valores-hora.ts` para a tela e a action usarem a mesma regra; a tela só importa as puras.
 - Sem "Ajuste de teste para a spec técnica" no Design: nenhum teste de aceite existente muda.
 - Padrão novo em `docs/arquitetura.md`: vigência por data de início com fim calculado.
+
+### Notas de implementação
+- A #18 ainda não tinha sido desenvolvida: o dev criou a tabela `valor_hora`, o registro, a leitura e a ligação das duas páginas (com o formulário completo do protótipo, inclusive as mensagens de valor zero e em branco). A #18 só confere o que sobrar.
+- A action devolve `{ ok: false, motivo, erro, campo }`; o `motivo` `validacao` cobre data, valor em branco, zero e formato, e `sem-cobranca` (cobrado em projeto interno) tem a mensagem "Projeto interno não cobra de ninguém: registre só o valor pago.", no campo do valor cobrado.
+- As funções puras recebem só os valores de uma pessoa (`valorEmVigor(valores, tipo, dia)`); a tela da tabela de pessoas filtra por pessoa antes.

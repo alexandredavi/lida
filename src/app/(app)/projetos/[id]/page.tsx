@@ -9,6 +9,7 @@ import { ProjetoCarregando, TelaProjeto } from "@/components/projetos/tela-proje
 import { buttonVariants } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { listarPessoasParaAlocar, obterProjetoComPessoas } from "@/lib/domain/alocacoes";
+import { valoresDasPessoasDoProjeto } from "@/lib/domain/valores-hora";
 import { dataCompleta, hojeIso } from "@/lib/formato";
 import { ALOCACOES_SIMULADAS, TIME_SIMULADO } from "@/lib/mocks/alocacoes";
 import { CLIENTES_SIMULADOS } from "@/lib/mocks/clientes";
@@ -93,6 +94,8 @@ async function Conteudo({ params, searchParams }: Pick<PageProps<"/projetos/[id]
   // #17: só o gestor vê os arquivados.
   if (!podeAlocar && dados.projeto.arquivadoEm) notFound();
   const opcoes = podeAlocar ? await listarPessoasParaAlocar(db, id) : [];
+  // #18 e #19: só o gestor vê os valores hora (AC-18.4).
+  const valores = podeAlocar ? await valoresDasPessoasDoProjeto(db, { projetoId: id, porId: pessoa.id }) : undefined;
   return (
     <TelaProjeto
       projeto={{
@@ -120,6 +123,8 @@ async function Conteudo({ params, searchParams }: Pick<PageProps<"/projetos/[id]
       }))}
       opcoes={opcoes}
       podeAlocar={podeAlocar}
+      valores={valores}
+      hoje={hojeIso()}
     />
   );
 }

@@ -1,7 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { type FormEvent, useState } from "react";
+import { useActionState, useState } from "react";
+import {
+  type CampoDoRegistro,
+  registrarValorHora,
+  type ResultadoRegistrarValor,
+} from "@/app/(app)/projetos/[id]/pessoas/[pessoaId]/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,27 +19,25 @@ import type { PessoaDoProjeto } from "@/lib/types/alocacao";
 import type { Cliente } from "@/lib/types/cliente";
 import type { Projeto } from "@/lib/types/projeto";
 import type { PeriodoDeValor, TipoDeValor, ValorHora } from "@/lib/types/valor-hora";
+import { montarHistorico, valorEmVigor, valorProgramado } from "@/lib/domain/valores-hora";
 import { linkDaSimulacao, TabelaCarregando } from "./comum";
-import {
-  avisoDoRegistro,
-  type ErrosDoRegistro,
-  historico,
-  registrarValores,
-  valorEmVigor,
-  valorProgramado,
-} from "./valores";
+import { avisoDoRegistro, registrarValores } from "./valores";
 
 const TITULO: Record<TipoDeValor, string> = { pago: "Valor pago", cobrado: "Valor cobrado" };
 
+type AcaoRegistrar = (anterior: ResultadoRegistrarValor | null, formData: FormData) => Promise<ResultadoRegistrarValor>;
+
 // O valor hora de uma pessoa num projeto (#18 e #19): o que vale hoje, o registro de um valor novo a partir de uma
-// data e o histórico. Só o gestor chega aqui (AC-18.4). Só existe na simulação (?estado=) até o /fsf:dev: registrar
-// é em memória e não toca o banco. Projeto interno não cobra de ninguém, então só tem o valor pago.
+// data e o histórico. Só o gestor chega aqui (AC-18.4). `valores` são os desta pessoa neste projeto, vindos do banco.
+// `simulado` (só com ?estado= fora da produção): registrar é em memória e não toca o banco. Projeto interno não cobra
+// de ninguém, então só tem o valor pago.
 export function TelaValorHora({
   projeto,
   cliente,
   pessoa,
-  valores: valoresIniciais,
+  valores: valoresDaPagina,
   hoje,
+  simulado = false,
 }: {
   projeto: Projeto;
   cliente: Pick<Cliente, "id" | "nome"> | null;
@@ -42,41 +45,53 @@ export function TelaValorHora({
   valores: ValorHora[];
   // aaaa-mm-dd: o dia que decide o que está em vigor.
   hoje: string;
+  simulado?: boolean;
 }) {
-  const [valores, setValores] = useState(valoresIniciais);
+  const [valoresSim, setValoresSim] = useState(valoresDaPagina);
   const [pago, setPago] = useState("");
   const [cobrado, setCobrado] = useState("");
   const [data, setData] = useState(dataDoIso(hoje));
-  const [erros, setErros] = useState<ErrosDoRegistro>({});
-  const [aviso, setAviso] = useState("");
+  const valores = simulado ? valoresSim : valoresDaPagina;
 
   const tipos: TipoDeValor[] = cliente ? ["pago", "cobrado"] : ["pago"];
   const arquivado = Boolean(projeto.arquivadoEm);
   const editavel = !arquivado && pessoa.ativo;
-  const linkDoProjeto = linkDaSimulacao(`/projetos/${encodeURIComponent(projeto.id)}`, true);
+  const linkDoProjeto = linkDaSimulacao(`/projetos/${encodeURIComponent(projeto.id)}`, simulado);
   const nenhum = valores.length === 0;
 
-  function registrar(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    setAviso("");
-    const r = registrarValores(valores, {
+  const simularRegistro: AcaoRegistrar = async (_anterior, formData) => {
+    const r = registrarValores(valoresSim, {
       projetoId: projeto.id,
       pessoaId: pessoa.id,
-      pago,
-      cobrado,
-      data,
+      pago: String(formData.get("pago") ?? ""),
+      cobrado: String(formData.get("cobrado") ?? ""),
+      data: String(formData.get("data") ?? ""),
       comCobrado: cliente !== null,
     });
     if (!r.ok) {
-      setErros(r.erros);
-      return;
+      const [campo, erro] = Object.entries(r.erros)[0] as [CampoDoRegistro, string];
+      return { ok: false, motivo: "validacao", erro, campo };
     }
-    setErros({});
-    setValores(r.valores);
-    setPago("");
-    setCobrado("");
-    setAviso(avisoDoRegistro(r.novos, r.aPartirDe));
+    setValoresSim(r.valores);
+    return {
+      ok: true,
+      gravados: r.novos.map((n) => ({ tipo: n.tipo, centavos: n.centavos })),
+      aPartirDe: r.aPartirDe,
+    };
+  };
+
+  const [resultado, executar, enviando] = useActionState(simulado ? simularRegistro : registrarValorHora, null);
+  // No sucesso, limpa os valores digitados (a data fica, para registrar o outro tipo no mesmo dia).
+  const [visto, setVisto] = useState<typeof resultado>(null);
+  if (resultado !== visto) {
+    setVisto(resultado);
+    if (resultado?.ok) {
+      setPago("");
+      setCobrado("");
+    }
   }
+  const aviso = resultado?.ok ? avisoDoRegistro(resultado.gravados, resultado.aPartirDe) : "";
+  const erroDe = (campo: CampoDoRegistro) => (resultado && !resultado.ok && resultado.campo === campo ? resultado.erro : undefined);
 
   return (
     <div className="flex max-w-3xl flex-col gap-8">
@@ -120,8 +135,8 @@ export function TelaValorHora({
             <ValorDeHoje
               key={tipo}
               tipo={tipo}
-              emVigor={valorEmVigor(valores, pessoa.id, tipo, hoje)}
-              programado={valorProgramado(valores, pessoa.id, tipo, hoje)}
+              emVigor={valorEmVigor(valores, tipo, hoje)}
+              programado={valorProgramado(valores, tipo, hoje)}
               pessoaNome={pessoa.nome}
             />
           ))}
@@ -152,21 +167,25 @@ export function TelaValorHora({
         </div>
 
         {editavel && (
-          <form onSubmit={registrar} noValidate aria-label="Registrar valor hora" className="flex flex-col gap-4">
+          <form action={executar} noValidate aria-label="Registrar valor hora" className="flex flex-col gap-4">
+            <input type="hidden" name="projetoId" value={projeto.id} />
+            <input type="hidden" name="pessoaId" value={pessoa.id} />
             <div className="grid gap-4 sm:grid-cols-3">
               <CampoDeValor
                 id="valor-pago"
+                nome="pago"
                 rotulo="Valor pago por hora"
                 valor={pago}
-                erro={erros.pago}
+                erro={erroDe("pago")}
                 aoMudar={setPago}
               />
               {cliente && (
                 <CampoDeValor
                   id="valor-cobrado"
+                  nome="cobrado"
                   rotulo="Valor cobrado por hora"
                   valor={cobrado}
-                  erro={erros.cobrado}
+                  erro={erroDe("cobrado")}
                   aoMudar={setCobrado}
                 />
               )}
@@ -174,28 +193,29 @@ export function TelaValorHora({
                 <Label htmlFor="valor-data">A partir de</Label>
                 <Input
                   id="valor-data"
+                  name="data"
                   inputMode="numeric"
                   autoComplete="off"
                   placeholder="dd/mm/aaaa"
                   className="font-mono tabular-nums"
                   value={data}
-                  aria-invalid={erros.data ? true : undefined}
-                  aria-describedby={erros.data ? "valor-data-erro" : undefined}
+                  aria-invalid={erroDe("data") ? true : undefined}
+                  aria-describedby={erroDe("data") ? "valor-data-erro" : undefined}
                   onChange={(e) => setData(e.target.value)}
                 />
-                {erros.data && (
+                {erroDe("data") && (
                   <p id="valor-data-erro" role="alert" className="text-sm text-destructive">
-                    {erros.data}
+                    {erroDe("data")}
                   </p>
                 )}
               </div>
             </div>
-            {erros.geral && (
+            {erroDe("geral") && (
               <p role="alert" className="text-sm text-destructive">
-                {erros.geral}
+                {erroDe("geral")}
               </p>
             )}
-            <Button type="submit" className="self-start">
+            <Button type="submit" disabled={enviando} className="self-start">
               {nenhum ? "Definir valor hora" : "Registrar valor"}
             </Button>
           </form>
@@ -220,7 +240,7 @@ export function TelaValorHora({
           <TabelaHistorico
             rotulo={`Histórico de valores de ${pessoa.nome} em ${projeto.nome}`}
             tipos={tipos}
-            periodos={(tipo) => historico(valores, pessoa.id, tipo, hoje)}
+            periodos={(tipo) => montarHistorico(valores, tipo, hoje)}
           />
         )}
       </section>
@@ -275,12 +295,14 @@ function ValorDeHoje({
 
 function CampoDeValor({
   id,
+  nome,
   rotulo,
   valor,
   erro,
   aoMudar,
 }: {
   id: string;
+  nome: string;
   rotulo: string;
   valor: string;
   erro: string | undefined;
@@ -295,6 +317,7 @@ function CampoDeValor({
         </span>
         <Input
           id={id}
+          name={nome}
           inputMode="decimal"
           autoComplete="off"
           placeholder="0,00"
