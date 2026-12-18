@@ -1,0 +1,11 @@
+{
+  "extraKnownMarketplaces": {
+    "fsf": {
+      "source": { "source": "github", "repo": "alexandredavi/fantastic-software-factory" },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": {
+    "fsf@fsf": true
+  }
+}
