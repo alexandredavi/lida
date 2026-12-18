@@ -9,11 +9,12 @@ import { ProjetoCarregando, TelaProjeto } from "@/components/projetos/tela-proje
 import { buttonVariants } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { listarPessoasParaAlocar, obterProjetoComPessoas } from "@/lib/domain/alocacoes";
-import { dataCompleta } from "@/lib/formato";
+import { dataCompleta, hojeIso } from "@/lib/formato";
 import { ALOCACOES_SIMULADAS, TIME_SIMULADO } from "@/lib/mocks/alocacoes";
 import { CLIENTES_SIMULADOS } from "@/lib/mocks/clientes";
 import { PROJETOS_SIMULADOS } from "@/lib/mocks/projetos";
-import { prototipoSemLoginPermitido } from "@/lib/prototipo";
+import { VALORES_HORA_SIMULADOS } from "@/lib/mocks/valores-hora";
+import { comoNoPrototipo, prototipoSemLoginPermitido } from "@/lib/prototipo";
 import { obterPessoaAtual } from "@/lib/sessao";
 import type { OpcaoDePessoa, PessoaDoProjeto } from "@/lib/types/alocacao";
 
@@ -31,7 +32,7 @@ const ESTADOS_SIMULADOS = ["padrao", "vazio", "carregando", "erro"];
 
 async function Conteudo({ params, searchParams }: Pick<PageProps<"/projetos/[id]">, "params" | "searchParams">) {
   await connection();
-  const [{ id }, { estado }] = await Promise.all([params, searchParams]);
+  const [{ id }, { estado, como }] = await Promise.all([params, searchParams]);
 
   // Simulação do protótipo: só com ?estado= conhecido e fora da produção. Nunca toca o banco.
   if (typeof estado === "string" && ESTADOS_SIMULADOS.includes(estado) && prototipoSemLoginPermitido()) {
@@ -61,6 +62,8 @@ async function Conteudo({ params, searchParams }: Pick<PageProps<"/projetos/[id]
         { id: membro.id, nome: membro.nome, papel: membro.papel, ativo: membro.situacao === "ativo", alocadaEm: a.alocadoEm },
       ];
     });
+    // #18: só o gestor vê os valores hora; ?como=profissional mostra a tela como a profissional (AC-18.4).
+    const gestor = comoNoPrototipo(como) === "gestor";
     const opcoes: OpcaoDePessoa[] = pessoasParaAlocar(TIME_SIMULADO, alocacoes).map((m) => ({
       id: m.id,
       nome: m.nome,
@@ -68,12 +71,14 @@ async function Conteudo({ params, searchParams }: Pick<PageProps<"/projetos/[id]
     }));
     return (
       <TelaProjeto
-        key={`${id}-${vazio ? "vazio" : "padrao"}`}
+        key={`${id}-${vazio ? "vazio" : "padrao"}-${gestor ? "gestor" : "profissional"}`}
         projeto={projeto}
         cliente={cliente}
         pessoas={pessoas.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))}
         opcoes={opcoes}
-        podeAlocar
+        podeAlocar={gestor}
+        valores={gestor ? VALORES_HORA_SIMULADOS.filter((v) => v.projetoId === id) : undefined}
+        hoje={hojeIso()}
         simulado
       />
     );

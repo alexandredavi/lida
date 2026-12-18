@@ -7,6 +7,9 @@
 import type { Pessoa } from "@/lib/types/acesso";
 
 export const CABECALHO_PROTOTIPO = "x-lida-prototipo";
+// #18 (AC-18.4): com ?como=profissional junto do ?estado=, a simulação mostra a tela como a profissional abaixo.
+// O proxy apaga este cabeçalho vindo do navegador e só o põe quando também põe o de cima.
+export const CABECALHO_COMO_PROTOTIPO = "x-lida-prototipo-como";
 
 export const PESSOA_DO_PROTOTIPO: Pessoa = {
   id: "p-bruno",
@@ -14,6 +17,19 @@ export const PESSOA_DO_PROTOTIPO: Pessoa = {
   email: "bruno.carvalho@estudiopaineira.com.br",
   papel: "gestor",
 };
+
+// A profissional da simulação: está alocada no Portal de pedidos (src/lib/mocks/alocacoes.ts).
+export const PROFISSIONAL_DO_PROTOTIPO: Pessoa = {
+  id: "m-juliana-toledo",
+  nome: "Juliana Toledo",
+  email: "juliana.toledo@estudiopaineira.com.br",
+  papel: "profissional",
+};
+
+// ?como=profissional → a profissional; qualquer outro valor (ou nenhum) → o gestor.
+export function comoNoPrototipo(valor: string | string[] | null | undefined): "gestor" | "profissional" {
+  return valor === "profissional" ? "profissional" : "gestor";
+}
 
 export function prototipoSemLoginPermitido(): boolean {
   return process.env.VERCEL_ENV !== "production";

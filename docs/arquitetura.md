@@ -38,6 +38,7 @@ O que não pode se perder:
 4. **A simulação usa só mocks.** As ações da tela simulada são em memória. Toda server action continua exigindo sessão (lê a pessoa no começo e recusa sem ela): da tela simulada nada é gravado.
 5. **Página real confere a sessão antes de ler o banco**, sem contar só com o layout: com a marca e um `?estado=` que a página não conhece, ela segue para o caminho real, e ali `obterPessoaAtual()` sem pessoa não pode mostrar dado nenhum.
 6. O teste de aceite de "página interna exige entrada" (AC-10.3) abre a rota **sem** `?estado=`: continua valendo.
+7. **A visão da profissional (#18)**: com `?como=profissional` junto do `?estado=`, o proxy põe também o cabeçalho `x-lida-prototipo-como` e o layout mostra a profissional simulada (Juliana Toledo) no cabeçalho em vez do gestor; a página lê o mesmo `?como=` e esconde o que só o gestor vê. O proxy apaga esse cabeçalho vindo do navegador, como o da regra 1, e só o põe quando põe a marca do modo. É só aparência da simulação: quem vale fora dela é o papel da sessão real.
 
 ## Padrões desta aplicação
 

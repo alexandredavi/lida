@@ -23,9 +23,12 @@ import type { Papel } from "@/lib/types/acesso";
 import type { OpcaoDePessoa, PessoaDoProjeto } from "@/lib/types/alocacao";
 import type { Cliente } from "@/lib/types/cliente";
 import type { Projeto } from "@/lib/types/projeto";
+import type { TipoDeValor, ValorHora } from "@/lib/types/valor-hora";
+import { dataDoIso, reais } from "@/lib/formato";
 import { useAcaoDeArquivo } from "./arquivo";
 import { linkDaSimulacao, TabelaCarregando } from "./comum";
 import { arquivarProjeto, desarquivarProjeto, hoje } from "./simulacao";
+import { valorEmVigor, valorProgramado } from "./valores";
 
 const PAPEL: Record<Papel, string> = { gestor: "Gestor", profissional: "Profissional" };
 
@@ -36,16 +39,19 @@ function porNome<T extends { nome: string }>(lista: T[]): T[] {
   return [...lista].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
-// A página de um projeto: quem atua nele (#16) e o arquivo (#17). `pessoas` e `opcoes` já chegam em ordem
-// alfabética (do banco). Arquivado, o projeto fica só para leitura (#17); só o gestor (`podeAlocar`) arquiva e
-// desarquiva. `simulado` (só com ?estado= fora da produção): alocar, remover e arquivar são em memória e não tocam o
-// banco.
+// A página de um projeto: quem atua nele (#16), o arquivo (#17) e o valor hora de cada pessoa (#18). `pessoas` e
+// `opcoes` já chegam em ordem alfabética (do banco). Arquivado, o projeto fica só para leitura (#17); só o gestor
+// (`podeAlocar`) arquiva e desarquiva. `valores` só chega para o gestor (AC-18.4): sem ele, a tabela não tem as
+// colunas de valor. `simulado` (só com ?estado= fora da produção): alocar, remover e arquivar são em memória e não
+// tocam o banco.
 export function TelaProjeto({
   projeto: projetoInicial,
   cliente,
   pessoas: pessoasDaPagina,
   opcoes: opcoesDaPagina,
   podeAlocar,
+  valores,
+  hoje: diaDeHoje = "",
   simulado = false,
 }: {
   projeto: Projeto;
@@ -53,6 +59,9 @@ export function TelaProjeto({
   pessoas: PessoaDoProjeto[];
   opcoes: OpcaoDePessoa[];
   podeAlocar: boolean;
+  valores?: ValorHora[];
+  // aaaa-mm-dd: o dia que decide qual valor está em vigor.
+  hoje?: string;
   simulado?: boolean;
 }) {
   const [projetoSim, setProjetoSim] = useState(projetoInicial);
@@ -68,6 +77,12 @@ export function TelaProjeto({
   const pessoas = simulado ? pessoasSim : pessoasDaPagina;
   const opcoes = simulado ? opcoesSim : opcoesDaPagina;
   const editavel = podeAlocar && !arquivado;
+  // #18: as colunas de valor só existem para o gestor. Projeto interno não cobra de ninguém: só o valor pago.
+  const comValores = podeAlocar && valores !== undefined;
+  const tipos: TipoDeValor[] = cliente ? ["pago", "cobrado"] : ["pago"];
+  const faltas = (pessoaId: string) =>
+    tipos.filter((tipo) => !valorEmVigor(valores ?? [], pessoaId, tipo, diaDeHoje));
+  const semValor = comValores ? pessoas.filter((p) => faltas(p.id).length > 0).length : 0;
 
   const simularAlocar: AcaoAlocar = async (_anterior, formData) => {
     const pessoaId = String(formData.get("pessoaId") ?? "");
@@ -226,6 +241,13 @@ export function TelaProjeto({
               <>
                 <span className="tabular-nums">{pessoas.length}</span>{" "}
                 {pessoas.length === 1 ? "pessoa aponta horas aqui" : "pessoas apontam horas aqui"}
+                {semValor > 0 && (
+                  <>
+                    {" · "}
+                    <span className="tabular-nums">{semValor}</span> sem valor hora. Clique no nome para definir; até
+                    lá, o fechamento do mês mostra a pendência.
+                  </>
+                )}
               </>
             )}
           </p>
@@ -247,8 +269,17 @@ export function TelaProjeto({
             <TableHeader>
               <TableRow>
                 <TableHead>Pessoa</TableHead>
-                <TableHead className="hidden sm:table-cell">Papel</TableHead>
-                <TableHead className="w-28 text-right">Alocada em</TableHead>
+                {/* Com os valores (#18), o papel vai para baixo do nome e a data some no celular, para caber. */}
+                <TableHead className={comValores ? "hidden" : "hidden sm:table-cell"}>Papel</TableHead>
+                {comValores &&
+                  tipos.map((tipo) => (
+                    <TableHead key={tipo} className="hidden w-28 text-right sm:table-cell">
+                      {tipo === "pago" ? "Pago/h" : "Cobrado/h"}
+                    </TableHead>
+                  ))}
+                <TableHead className={comValores ? "hidden w-28 text-right sm:table-cell" : "w-28 text-right"}>
+                  Alocada em
+                </TableHead>
                 {editavel && (
                   <TableHead className="w-24">
                     <span className="sr-only">Ações</span>
@@ -257,17 +288,77 @@ export function TelaProjeto({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {pessoas.map((pessoa) => (
+              {pessoas.map((pessoa) => {
+                const falta = comValores ? faltas(pessoa.id) : [];
+                return (
                 <TableRow key={pessoa.id}>
                   <TableCell className="whitespace-normal">
                     <p className="flex flex-wrap items-center gap-2 font-medium">
-                      <span className={pessoa.ativo ? undefined : "text-muted-foreground"}>{pessoa.nome}</span>
+                      {comValores ? (
+                        <Link
+                          href={linkDaSimulacao(
+                            `/projetos/${encodeURIComponent(projeto.id)}/pessoas/${encodeURIComponent(pessoa.id)}`,
+                            simulado,
+                          )}
+                          className={
+                            pessoa.ativo
+                              ? "underline-offset-4 hover:underline"
+                              : "text-muted-foreground underline-offset-4 hover:underline"
+                          }
+                        >
+                          {pessoa.nome}
+                        </Link>
+                      ) : (
+                        <span className={pessoa.ativo ? undefined : "text-muted-foreground"}>{pessoa.nome}</span>
+                      )}
                       {!pessoa.ativo && <Badge variant="secondary">Inativo</Badge>}
+                      {/* AC-18.3: quem está alocado sem valor em vigor fica marcado. */}
+                      {falta.length > 0 && (
+                        <Badge variant="destructive">
+                          {falta.length === tipos.length
+                            ? "Sem valor hora"
+                            : falta[0] === "pago"
+                              ? "Sem valor pago"
+                              : "Sem valor cobrado"}
+                        </Badge>
+                      )}
                     </p>
-                    <p className="text-xs text-muted-foreground sm:hidden">{PAPEL[pessoa.papel]}</p>
+                    <p className={comValores ? "text-xs text-muted-foreground" : "text-xs text-muted-foreground sm:hidden"}>
+                      {PAPEL[pessoa.papel]}
+                    </p>
+                    {/* No celular, os valores vão para baixo do nome: as colunas não cabem. */}
+                    {comValores && (
+                      <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground sm:hidden">
+                        {tipos.map((tipo) => {
+                          const v = valorEmVigor(valores ?? [], pessoa.id, tipo, diaDeHoje);
+                          return (
+                            <span key={tipo} className="whitespace-nowrap">
+                              {tipo === "pago" ? "Pago/h" : "Cobrado/h"}{" "}
+                              <span className="font-mono tabular-nums text-foreground">
+                                {v ? reais(v.centavos) : "—"}
+                              </span>
+                            </span>
+                          );
+                        })}
+                      </p>
+                    )}
                   </TableCell>
-                  <TableCell className="hidden sm:table-cell">{PAPEL[pessoa.papel]}</TableCell>
-                  <TableCell className="text-right font-mono tabular-nums text-muted-foreground">
+                  <TableCell className={comValores ? "hidden" : "hidden sm:table-cell"}>{PAPEL[pessoa.papel]}</TableCell>
+                  {comValores &&
+                    tipos.map((tipo) => (
+                      <CelulaDeValor
+                        key={tipo}
+                        emVigor={valorEmVigor(valores ?? [], pessoa.id, tipo, diaDeHoje)}
+                        programado={valorProgramado(valores ?? [], pessoa.id, tipo, diaDeHoje)}
+                      />
+                    ))}
+                  <TableCell
+                    className={
+                      comValores
+                        ? "hidden text-right font-mono tabular-nums text-muted-foreground sm:table-cell"
+                        : "text-right font-mono tabular-nums text-muted-foreground"
+                    }
+                  >
                     {pessoa.alocadaEm}
                   </TableCell>
                   {editavel && (
@@ -282,12 +373,35 @@ export function TelaProjeto({
                     </TableCell>
                   )}
                 </TableRow>
-              ))}
+                );
+              })}
             </TableBody>
           </Table>
         )}
       </section>
     </div>
+  );
+}
+
+// O valor por hora em vigor hoje, em mono e à direita; um reajuste já registrado aparece embaixo, menor (#19).
+function CelulaDeValor({ emVigor, programado }: { emVigor: ValorHora | null; programado: ValorHora | null }) {
+  return (
+    <TableCell className="hidden text-right align-top sm:table-cell">
+      {emVigor ? (
+        <span className="font-mono tabular-nums">{reais(emVigor.centavos)}</span>
+      ) : (
+        <span className="text-muted-foreground">
+          <span aria-hidden="true">—</span>
+          <span className="sr-only">sem valor</span>
+        </span>
+      )}
+      {programado && (
+        <p className="text-xs text-muted-foreground">
+          <span className="font-mono tabular-nums">{reais(programado.centavos)}</span> em{" "}
+          <span className="font-mono tabular-nums">{dataDoIso(programado.aPartirDe)}</span>
+        </p>
+      )}
+    </TableCell>
   );
 }
 
