@@ -260,7 +260,10 @@ export function valorProgramado(valores: ValorHora[], tipo: TipoDeValor, dia: st
   return doTipo(valores, tipo).find((v) => v.aPartirDe > dia) ?? null;
 }
 
-export type LeituraDeReais = { ok: true; valor: number } | { ok: false; motivo: "vazio" | "formato" | "zero" };
+export type LeituraDeReais = { ok: true; valor: number } | { ok: false; motivo: "vazio" | "formato" | "zero" | "alto" };
+
+// Maior valor que cabe na coluna `centavos` (integer do Postgres): R$ 21.474.836,47.
+export const MAXIMO_EM_CENTAVOS = 2_147_483_647;
 
 // "84,50", "84,5", "84", "1.287,40" ou "R$ 84,50" → centavos.
 export function lerReais(texto: string): LeituraDeReais {
@@ -270,6 +273,7 @@ export function lerReais(texto: string): LeituraDeReais {
   const [inteiro, decimal = ""] = limpo.replace(/\./g, "").split(",");
   const centavos = Number(inteiro) * 100 + Number(decimal.padEnd(2, "0"));
   if (centavos <= 0) return { ok: false, motivo: "zero" };
+  if (centavos > MAXIMO_EM_CENTAVOS) return { ok: false, motivo: "alto" };
   return { ok: true, valor: centavos };
 }
 

@@ -49,6 +49,8 @@ export async function registrarValorHora(
       centavos[tipo] = leitura.valor;
     } else if (leitura.motivo === "zero") {
       return falha("validacao", `O ${NOME_DO_TIPO[tipo]} precisa ser maior que zero.`, tipo);
+    } else if (leitura.motivo === "alto") {
+      return falha("validacao", `O ${NOME_DO_TIPO[tipo]} é alto demais. Informe um valor menor, como 84,50.`, tipo);
     } else if (leitura.motivo === "formato") {
       return falha("validacao", `Informe o ${NOME_DO_TIPO[tipo]} em reais, como 84,50.`, tipo);
     }

@@ -275,6 +275,12 @@ describe("lerReais", () => {
     expect(lerReais("84,555")).toEqual({ ok: false, motivo: "formato" });
     expect(lerReais("0,00")).toEqual({ ok: false, motivo: "zero" });
   });
+  it("recusa valor acima do que cabe em centavos (integer)", () => {
+    expect(lerReais("21.474.836,47")).toEqual({ ok: true, valor: 2147483647 });
+    expect(lerReais("21.474.836,48")).toEqual({ ok: false, motivo: "alto" });
+    expect(lerReais("99999999")).toEqual({ ok: false, motivo: "alto" });
+    expect(lerReais("30.000.000,00")).toEqual({ ok: false, motivo: "alto" });
+  });
 });
 
 describe("lerData", () => {

@@ -35,7 +35,9 @@ export function registrarValores(
       erros[tipo] =
         leitura.motivo === "zero"
           ? `O ${nome} precisa ser maior que zero.`
-          : `Informe o ${nome} em reais, como 84,50.`;
+          : leitura.motivo === "alto"
+            ? `O ${nome} é alto demais. Informe um valor menor, como 84,50.`
+            : `Informe o ${nome} em reais, como 84,50.`;
       continue;
     }
     if (aPartirDe && valores.some((v) => v.pessoaId === pedido.pessoaId && v.tipo === tipo && v.aPartirDe === aPartirDe)) {
