@@ -2,7 +2,7 @@
 issue: 20
 epic: 7
 slug: lancar-horas
-status: backlog
+status: design
 ---
 
 # #20 — Lançar horas manualmente
@@ -68,9 +68,47 @@ Cenário: Sem projetos alocados
 
 ## Design
 
-<!-- Preenchido por /fsf:prototipo: telas, estados (vazio, carregando, erro), componentes do DS usados, link do preview. -->
+### Rotas
+- `/horas` — Apontar horas: à esquerda, o formulário do apontamento (Projeto, Data, Duração, O que você fez, Não faturável) com a ação principal **Lançar horas**; à direita, as horas da pessoa, um grupo por dia (do mais recente ao mais antigo) com o total do dia. Vista como a profissional da simulação, Juliana Toledo, alocada no Portal de pedidos e na Loja virtual (Cervejaria Serra Azul) e no Site institucional do estúdio (interno). Os links levam `&como=profissional` para o cabeçalho também mostrá-la. Protótipo: a página só existe fora da produção (`notFound()` em produção) e o item **Horas** entra na navegação só fora dela.
 
-_Pendente._
+### Como ver cada critério
+| AC | Onde | Como |
+|---|---|---|
+| AC-20.1 | `/horas?estado=padrao&como=profissional` | Escolha Portal de pedidos, troque a data para 02/12/2026, escreva 2h30 em Duração e Reunião de kickoff em O que você fez, e clique em Lançar horas. O apontamento entra no grupo Quarta, 02/12/2026 com 2h30 (o total do dia passa de 1h45 para 4h15) e o aviso diz "2h30 lançadas em Portal de pedidos, 02/12/2026." |
+| AC-20.2 | `/horas?estado=padrao&como=profissional` | Escolha Portal de pedidos, preencha duração e descrição, marque Não faturável e clique em Lançar horas. A linha nova mostra a marca Não faturável (a mesma do Retrabalho no banner de Natal, de 15/12). Em projeto interno a caixa não aparece: a tela diz que as horas ficam fora da cobrança de qualquer jeito |
+| AC-20.3 | `/horas?estado=padrao&como=profissional` | Sem escolher projeto, escreva 0 em Duração, deixe a descrição vazia e clique em Lançar horas. Cada campo mostra o que falta ("Escolha o projeto.", "A duração precisa ser maior que zero.", "Escreva o que você fez.") e a lista não muda |
+| AC-20.4 | `/horas?estado=vazio&como=profissional` | Sem projeto ativo: "Você ainda não está em nenhum projeto. Para lançar horas, peça ao gestor para alocar você num projeto ativo." e nenhum formulário |
+
+### Estados
+| Estado | URL |
+|---|---|
+| Padrão | `/horas?estado=padrao&como=profissional` |
+| Vazio (sem projeto ativo, AC-20.4) | `/horas?estado=vazio&como=profissional` |
+| Carregando | `/horas?estado=carregando&como=profissional` |
+| Erro | `/horas?estado=erro&como=profissional` |
+
+Alocada mas sem nenhuma hora lançada, a lista diz "Nenhuma hora lançada ainda. O que você lançar aparece aqui, separado por dia." (não tem URL própria: é o mesmo vazio do mês novo na tela real).
+
+### Componentes do DS
+`Card` (o formulário, que é uma unidade), `Select`, `Input`, `Textarea`, `Label`, `Checkbox`, `Button`, `Table`, `Badge` (Não faturável). Novos: `Checkbox` (`npx shadcn@4.23.1 add checkbox`), para marcar o não faturável; nenhum outro.
+
+### Componentes do produto
+Reusados: `EstadoVazio`, `CarregandoLista` e `AvisoDeErro` de `src/components/estados/` (instalados neste PR pelo `ensure.mjs componentes`: o produto foi montado antes deles; a seção "Componentes" e as linhas "Componentes de estado" e "Erro de rota" entraram em `docs/arquitetura.md`). Novos, na área `src/components/horas/`: `tela-horas.tsx` (compõe a tela e guarda os apontamentos em memória), `form-apontamento.tsx` (o formulário e a validação por campo), `lista-de-apontamentos.tsx` (o livro-caixa por dia), `apontar.ts` (regras puras da simulação: ler duração e data, validar, agrupar por dia) e `textos.ts` (textos do erro, divididos com o `error.tsx`). Nenhum existente servia: é a primeira tela da área de horas, e a lista por dia com total não existe em outra área. Movidos para `comum/`: nenhum. O `src/components/app-shell.tsx` ganhou a prop `comPrototipo` e o item Horas só fora da produção.
+
+### Mocks
+`src/lib/mocks/apontamentos.ts` — as 13 horas que a Juliana Toledo já lançou em dezembro (01/12 a 17/12, durações quebradas, duas não faturáveis por serem do projeto interno e uma marcada à mão). Os projetos para apontar saem de `src/lib/mocks/alocacoes.ts` e `src/lib/mocks/projetos.ts` (alocados e sem arquivamento). Lançar é em memória: nada é gravado. O /fsf:dev troca por dados reais (a pessoa da sessão, as alocações e os apontamentos do banco), leva as regras de `src/components/horas/apontar.ts` para o domínio com testes, valida de novo na server action, tira o `notFound()` de produção e move Horas para a navegação normal.
+
+### Autocrítica visual
+Capturas de `/horas` nos quatro estados e nos três roteiros (lançar em 02/12, não faturável, campos obrigatórios), desktop e celular, em duas rodadas.
+
+- Celular — o item novo Horas empurrou Time para fora do cabeçalho (o aperto já existia com quatro itens) → a navegação passou a quebrar linha (`flex-wrap`).
+- G8 / Direto — no desktop, com a lista do mês, o formulário sumia ao rolar → o formulário acompanha a rolagem (`lg:sticky`): lançar continua a ação principal à vista.
+- Direto — o título do card dizia "Lançar horas", igual ao botão → virou "Novo apontamento"; o botão é a única ação em cor primária.
+- Acessibilidade — o rótulo Não faturável não marcava a caixa ao ser clicado → o rótulo passou a envolver a caixa.
+- Texto — o aviso dizia "como não faturável" ao lançar em projeto interno → só diz quando a pessoa marcou a caixa num projeto com cliente.
+- Preciso — durações em `font-mono tabular-nums` alinhadas à direita, no formato do AC (2h30, sempre com os minutos: 5h00). Escolha registrada: o DS pede hh:mm:ss, que é do timer (#21); o lançamento manual não tem segundos.
+- Assinatura — não aparece aqui de propósito: o cartão de ponto é do timer (#21). A tela só usa o total do dia em mono, sem valor em R$ (o valor da profissional é da #26).
+- G1–G7, G9–G17 — não aparecem (nada de card de KPI, gradiente ou grade de três; mocks com nomes, projetos e durações do Estúdio Paineira).
 
 ## Técnica
 

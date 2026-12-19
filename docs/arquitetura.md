@@ -15,6 +15,29 @@ Uma story que faz a mesma coisa de um jeito diferente cria dois padrões. Se o j
 
 `eslint-disable` não tem efeito em `src/` (fora de `src/components/ui`): se o lint barra, o código muda.
 
+## Componentes (impostos pelo lint: `fsf-arch/camadas` e `fsf-arch/estados`)
+
+O código das telas escala por reuso: a segunda tela que precisa de algo usa o que a primeira deixou, em vez de escrever de novo. Por isso `src/components/` tem quatro tipos de pasta, do mais genérico ao mais específico:
+
+| Pasta | O que mora ali | Pode importar | Não pode |
+|---|---|---|---|
+| `src/components/ui/` | Primitivos do DS (shadcn). Mudam pelo `npx shadcn add` ou pelo `/fsf:design-system` | `@/lib/utils` | Qualquer outro componente do produto |
+| `src/components/estados/` | Carregando, vazio e erro de **toda** tela (`CarregandoLista`, `EstadoVazio`, `AvisoDeErro`) | `ui`, `comum` | Uma área, `src/app`, mocks |
+| `src/components/comum/` | Peças usadas por **duas ou mais** áreas (ex.: cabeçalho de página, campo com mensagem, valor em R$, lista com ação por item). Arquivo solto em `src/components/` (o `app-shell.tsx`) conta como comum | `ui`, `estados`, outros de `comum` | Uma área, `src/app`, mocks |
+| `src/components/<area>/` | As telas de uma área (ex.: `pedidos/`) e as peças que só ela usa | `ui`, `estados`, `comum`, a própria área, `actions.ts` de `src/app` | Outra área |
+
+Regras:
+
+1. **Procure antes de escrever.** Antes de um componente novo, leia `src/components/estados/`, `src/components/comum/` e `src/components/ui/`. Se algo serve com uma prop a mais, estenda (variante por prop, como o `variant` do shadcn), não copie.
+2. **Segundo uso sobe.** Na hora em que uma segunda área precisa de uma peça de outra área, ela sai da área e vai para `src/components/comum/`, no mesmo PR (o lint barra o import entre áreas). Dentro da mesma área, o mesmo trecho de JSX repetido em dois arquivos vira um componente da área.
+3. **Genérico recebe tudo por prop.** Componente de `estados` e `comum` não sabe de domínio: recebe dados já prontos, textos e ações (callbacks) por prop. Não importa mocks nem server actions, e não tem texto de uma tela fixo no código (o rótulo padrão de um botão pode ter valor padrão na prop).
+4. **Estados só de `src/components/estados/`.** Tela nenhuma monta `<Skeleton>` ou `<Alert variant="destructive">` (o lint barra fora dessa pasta, de `ui` e da vitrine `/design`). Um formato novo de estado (ex.: o carregando de um formulário) entra primeiro em `src/components/estados/`, com textos por prop, e a tela o usa.
+5. **Textos fora do `"use client"`.** Textos que uma tela e o `error.tsx` dividem ficam num `textos.ts` da área, sem `"use client"`: um server component não lê uma constante exportada de um módulo client.
+6. **Uma responsabilidade por arquivo.** A tela (`<area>/<tela>.tsx`) compõe; lista, item, formulário e diálogo são componentes próprios quando têm estado ou passam de umas 40 linhas de JSX. Tela com mais de ~200 linhas é sinal de peça a extrair.
+7. **Nome diz o papel, em PT-BR** (`ListaDePedidos`, `ItemDoPedido`, `ValorEmReais`), um componente exportado por arquivo, arquivo em kebab-case com o mesmo nome.
+
+**Neste produto, hoje:** as telas anteriores à #20 ainda montam `Skeleton` e o `AvisoErroDaPagina` (`src/components/aviso-erro-da-pagina.tsx`) por conta própria, e o `eslint-rules/fsf-arch.mjs` é de antes das regras `fsf-arch/estados` e do import entre áreas, então o lint ainda não as cobra. Ligar as regras (copiar a versão nova do plugin) e migrar as telas antigas é um PR só com isso.
+
 Testes de aceite (`e2e/`, lint `fsf-arch/aceite`): conferem o que o AC diz, no elemento de que ele fala (`toHaveText`, `toContainText`, `not.toContainText`, `toBeVisible`). Nada de `page.locator("body")` nem `expect(await x.innerText())`: comparar o texto inteiro quebra o teste com qualquer texto novo da tela.
 
 ## Regras da fábrica
@@ -39,6 +62,7 @@ O que não pode se perder:
 5. **Página real confere a sessão antes de ler o banco**, sem contar só com o layout: com a marca e um `?estado=` que a página não conhece, ela segue para o caminho real, e ali `obterPessoaAtual()` sem pessoa não pode mostrar dado nenhum.
 6. O teste de aceite de "página interna exige entrada" (AC-10.3) abre a rota **sem** `?estado=`: continua valendo.
 7. **A visão da profissional (#18)**: com `?como=profissional` junto do `?estado=`, o proxy põe também o cabeçalho `x-lida-prototipo-como` e o layout mostra a profissional simulada (Juliana Toledo) no cabeçalho em vez do gestor; a página lê o mesmo `?como=` e esconde o que só o gestor vê. O proxy apaga esse cabeçalho vindo do navegador, como o da regra 1, e só o põe quando põe a marca do modo. É só aparência da simulação: quem vale fora dela é o papel da sessão real.
+8. **Tela que ainda é só protótipo** (ex.: `/horas`, #20): a página dá `notFound()` em produção, e o item dela entra na navegação só fora da produção (`NAVEGACAO_DO_PROTOTIPO` em `src/components/app-shell.tsx`, ligado pelo layout com `comPrototipo`). O /fsf:dev da story move o item para a navegação normal quando a tela fica real.
 
 ## Padrões desta aplicação
 
@@ -50,7 +74,8 @@ Uma linha por padrão: o que é, onde está o exemplo e a spec que o criou. Ex.:
 | Resultado da action | Server action devolve `ResultadoAcao` (`{ ok: true }` ou `{ ok: false, motivo, erro }` com `erro` em PT-BR para a tela), usada com `useActionState`; sucesso que muda de página usa `redirect()` | `src/app/entrar/actions.ts` | #10 |
 | Tipos da tela | A tela recebe tipos de `src/lib/types/<area>.ts`, nunca do schema do banco | `src/lib/types/acesso.ts` | #10 |
 | Sessão no servidor | Leitura da pessoa logada só por `obterPessoaAtual()`; páginas internas ficam no grupo `src/app/(app)`, que confere a sessão no layout dentro de `<Suspense>` | `src/lib/sessao.ts` | #10 |
-| Erro de rota | Cada grupo de rotas com dados tem `error.tsx` com mensagem no tom do DS e "Tentar de novo" (`reset()`) | `src/app/(app)/error.tsx` | #10 |
+| Componentes de estado | Carregando, vazio e erro de toda tela usam `src/components/estados/`: `CarregandoLista` (rótulo e quantas linhas), `EstadoVazio` (título, próximo passo e ações em `children`) e `AvisoDeErro` (título, descrição, Tentar de novo). A tela passa textos e ações; formato novo de estado entra nessa pasta primeiro | `src/components/estados/` | #20 |
+| Erro de rota | `error.tsx` da rota (client component) renderiza `AvisoDeErro` com os textos da área e `onTentarDeNovo={retry}` (`retry()` do Next 16.3+), nunca um link para a mesma URL nem `reset()`. Os textos ficam num `textos.ts` da área, fora de arquivo `"use client"`, para a página usar os mesmos no `?estado=erro`. O `src/app/(app)/error.tsx` do grupo ainda usa o jeito antigo (`AvisoErroDaPagina` e `reset()`) até a migração das telas antigas | `src/app/(app)/horas/error.tsx` | #20 (antes, #10) |
 | Aviso da action à tela | Action que grava e fica na mesma página chama `revalidatePath("/<rota>")` e devolve `ResultadoAcao`; o sucesso pode levar dados (`{ ok: true, ... }`) para a mensagem | `src/app/(app)/time/actions.ts` | #11 |
 | E-mail | Todo e-mail sai por `src/lib/email.ts` (Resend por HTTP em preview e produção; em dev e teste só vai para o log). Domínio e actions nunca chamam o provedor direto | `src/lib/email.ts` | #11 |
 | Rota pública com action | Página fora do grupo `(app)`, liberada no matcher de `src/proxy.ts`, lê por um segredo na URL (só o hash vai ao banco). A action valida, escreve num único comando SQL, entra com `auth.api.signInEmail` e faz `redirect()`. Falha de leitura vira a tela de erro da própria página | `src/app/convite/[token]/actions.ts` | #12 |
