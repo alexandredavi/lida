@@ -1,0 +1,17 @@
+// Timer (#21, CAP-4): o tempo que corre enquanto a pessoa trabalha num projeto. Só um rodando por pessoa. Ao parar,
+// vira um apontamento de hoje (src/lib/types/apontamento.ts) com a duração medida, arredondada ao minuto.
+import type { ProjetoParaApontar } from "./apontamento";
+
+export type TimerRodando = {
+  // O id do Projeto em que o timer corre.
+  projetoId: string;
+  // Quando começou (ISO 8601, UTC). O tempo mostrado é sempre "agora − início": recarregar não zera.
+  iniciadoEm: string;
+  // O que a pessoa está fazendo; vira a descrição do apontamento ao parar.
+  descricao: string;
+};
+
+// Um projeto onde o timer pode correr: os mesmos do lançamento manual, com o valor pago vigente hoje para a
+// pessoa, em centavos por hora. null: o cartão não mostra quanto o tempo rendeu. Na #21 é sempre null, porque a
+// profissional não vê o próprio valor (decisão da #18); a #26 o preenche quando liberar o "meu valor".
+export type ProjetoDoTimer = ProjetoParaApontar & { valorHoraCentavos: number | null };
