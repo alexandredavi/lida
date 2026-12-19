@@ -15,6 +15,10 @@ const NAVEGACAO = [
   { href: "/time", rotulo: "Time" },
 ];
 
+// Telas que ainda são só protótipo (não existem em produção): entram na navegação só fora dela. O /fsf:dev de cada
+// story move o item para NAVEGACAO quando a tela fica real.
+const NAVEGACAO_DO_PROTOTIPO = [{ href: "/horas", rotulo: "Horas" }];
+
 const PessoaAtual = createContext<Pessoa | null>(null);
 
 // Quem está usando o Lida agora. A pessoa vem do servidor (src/app/(app)/layout.tsx), que já conferiu a sessão.
@@ -26,9 +30,19 @@ export function usePessoaAtual(): Pessoa {
 
 const PAPEL: Record<Pessoa["papel"], string> = { gestor: "Gestor", profissional: "Profissional" };
 
-export function AppShell({ pessoa, children }: { pessoa: Pessoa; children: ReactNode }) {
+export function AppShell({
+  pessoa,
+  comPrototipo = false,
+  children,
+}: {
+  pessoa: Pessoa;
+  // true fora da produção: mostra também as telas que ainda são só protótipo.
+  comPrototipo?: boolean;
+  children: ReactNode;
+}) {
   const router = useRouter();
   const pathname = usePathname();
+  const navegacao = comPrototipo ? [NAVEGACAO[0], ...NAVEGACAO_DO_PROTOTIPO, ...NAVEGACAO.slice(1)] : NAVEGACAO;
 
   // AC-10.4: se o navegador restaurar esta página do cache de ida e volta depois de sair,
   // pede ao servidor para conferir a sessão de novo (sem sessão, o layout manda para /entrar).
@@ -44,12 +58,12 @@ export function AppShell({ pessoa, children }: { pessoa: Pessoa; children: React
     <div className="flex min-h-screen flex-col">
       <header className="border-b">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-3">
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
             <Link href="/inicio" className="font-heading text-lg font-semibold tracking-tight">
               Lida
             </Link>
-            <nav aria-label="Principal" className="flex items-center gap-1">
-              {NAVEGACAO.map((item) => (
+            <nav aria-label="Principal" className="flex flex-wrap items-center gap-1">
+              {navegacao.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
