@@ -12,6 +12,7 @@ import { ALOCACOES_SIMULADAS } from "@/lib/mocks/alocacoes";
 import { APONTAMENTOS_SIMULADOS } from "@/lib/mocks/apontamentos";
 import { CLIENTES_SIMULADOS } from "@/lib/mocks/clientes";
 import { PROJETOS_SIMULADOS } from "@/lib/mocks/projetos";
+import { TIMER_SIMULADO } from "@/lib/mocks/timer";
 import { PROFISSIONAL_DO_PROTOTIPO, prototipoSemLoginPermitido } from "@/lib/prototipo";
 import { obterPessoaAtual } from "@/lib/sessao";
 import type { ApontamentoNaLista, ProjetoParaApontar } from "@/lib/types/apontamento";
@@ -26,7 +27,8 @@ export default function HorasPage({ searchParams }: PageProps<"/horas">) {
   );
 }
 
-const ESTADOS_SIMULADOS = ["padrao", "vazio", "carregando", "erro"];
+// rodando (protótipo da #21): o timer já corre no Portal de pedidos quando a página abre.
+const ESTADOS_SIMULADOS = ["padrao", "rodando", "vazio", "carregando", "erro"];
 
 async function Conteudo({ searchParams }: Pick<PageProps<"/horas">, "searchParams">) {
   await connection();
@@ -43,14 +45,21 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/horas">, "searchParam
     // vazio (AC-20.4): a pessoa não está em nenhum projeto ativo.
     const vazio = estado === "vazio";
     const projetos = vazio ? [] : projetosSimulados(pessoaId);
+    const hoje = hojeIso();
     return (
       <TelaHoras
-        key={vazio ? "vazio" : "padrao"}
+        key={estado}
         pessoaId={pessoaId}
         projetos={projetos}
         apontamentos={vazio ? [] : apontamentosSimulados(pessoaId)}
-        hoje={hojeIso()}
+        hoje={hoje}
         simulado
+        timer={{
+          // Sem o valor que o tempo rendeu: a profissional não vê o próprio valor até a #26 (decisão da #18).
+          projetos: projetos.map((p) => ({ ...p, valorHoraCentavos: null })),
+          chave: `lida-prototipo-timer:${estado}`,
+          semente: estado === "rodando" ? TIMER_SIMULADO : null,
+        }}
       />
     );
   }
