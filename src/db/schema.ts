@@ -175,6 +175,33 @@ export const valorHora = pgTable(
   ],
 );
 
+// #20 — Apontamento: as horas que uma pessoa trabalhou num projeto, num dia. Sem FK para `alocacao`: remover a
+// pessoa do projeto não apaga o histórico. `faturavel` é gravado no lançamento (falso em projeto interno ou
+// quando a pessoa marca não faturável); o valor hora vigente é calculado no fechamento, não é copiado aqui.
+export const apontamento = pgTable(
+  "apontamento",
+  {
+    id: text("id").primaryKey(),
+    pessoaId: text("pessoa_id")
+      .notNull()
+      .references(() => user.id),
+    projetoId: text("projeto_id")
+      .notNull()
+      .references(() => projeto.id),
+    data: date("data", { mode: "string" }).notNull(),
+    minutos: integer("minutos").notNull(),
+    descricao: text("descricao").notNull(),
+    faturavel: boolean("faturavel").notNull(),
+    createdAt: criadoEm(),
+  },
+  (t) => [
+    check("apontamento_minutos_check", sql`${t.minutos} > 0 and ${t.minutos} <= 1440`),
+    check("apontamento_descricao_check", sql`char_length(${t.descricao}) between 1 and 500`),
+    index("apontamento_pessoa_data_idx").on(t.pessoaId, t.data),
+    index("apontamento_projeto_data_idx").on(t.projetoId, t.data),
+  ],
+);
+
 export const verification = pgTable("verification", {
   id: text("id").primaryKey(),
   identifier: text("identifier").notNull(),

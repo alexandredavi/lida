@@ -1,5 +1,4 @@
-// Protótipo da #20 (lançar horas): só alimenta /horas?estado= fora da produção. O /fsf:dev troca por dados reais e
-// apaga este arquivo. Quem aponta é a profissional da simulação, Juliana Toledo (src/lib/prototipo.ts), alocada no
+// Protótipo da #20 (lançar horas): só alimenta /horas?estado= fora da produção; a tela real lê o banco. Quem aponta é a profissional da simulação, Juliana Toledo (src/lib/prototipo.ts), alocada no
 // Portal de pedidos e na Loja virtual (Cervejaria Serra Azul) e no Site institucional do estúdio (interno), como em
 // src/lib/mocks/alocacoes.ts. Os Rótulos da linha de inverno estão arquivados e ela não está neles: nunca aparecem.
 import type { Apontamento } from "@/lib/types/apontamento";

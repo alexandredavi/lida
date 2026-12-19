@@ -2,7 +2,7 @@
 issue: 20
 epic: 7
 slug: lancar-horas
-status: spec
+status: dev
 ---
 
 # #20 — Lançar horas manualmente

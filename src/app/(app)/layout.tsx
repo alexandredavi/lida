@@ -30,16 +30,10 @@ async function ShellComSessao({ children }: { children: React.ReactNode }) {
   if (prototipo) {
     const profissional = cabecalhos.get(CABECALHO_COMO_PROTOTIPO) === "profissional";
     return (
-      <AppShell pessoa={profissional ? PROFISSIONAL_DO_PROTOTIPO : PESSOA_DO_PROTOTIPO} comPrototipo>
-        {children}
-      </AppShell>
+      <AppShell pessoa={profissional ? PROFISSIONAL_DO_PROTOTIPO : PESSOA_DO_PROTOTIPO}>{children}</AppShell>
     );
   }
   const pessoa = await obterPessoaAtual();
   if (!pessoa) redirect("/entrar");
-  return (
-    <AppShell pessoa={pessoa} comPrototipo={comPrototipo}>
-      {children}
-    </AppShell>
-  );
+  return <AppShell pessoa={pessoa}>{children}</AppShell>;
 }

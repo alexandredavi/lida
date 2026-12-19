@@ -57,6 +57,13 @@
       "when": 1797636165873,
       "tag": "0007_elite_power_man",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797687917239,
+      "tag": "0008_ambiguous_virginia_dare",
+      "breakpoints": true
     }
   ]
 }

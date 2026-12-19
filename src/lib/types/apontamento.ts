@@ -15,6 +15,10 @@ export type Apontamento = {
   faturavel: boolean;
 };
 
+// Uma linha da lista de horas: o apontamento com o nome do projeto e do cliente (que valem mesmo se o projeto foi
+// arquivado depois, ou se a pessoa saiu dele). clienteNome null é projeto interno.
+export type ApontamentoNaLista = Apontamento & { projetoNome: string; clienteNome: string | null };
+
 // Uma opção do campo Projeto: só os projetos ativos em que a pessoa está alocada.
 export type ProjetoParaApontar = {
   id: string;
