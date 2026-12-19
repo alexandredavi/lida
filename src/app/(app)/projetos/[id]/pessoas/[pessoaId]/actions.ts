@@ -2,30 +2,27 @@
 
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
-import { lerData, lerReais, registrarValoresHora } from "@/lib/domain/valores-hora";
-import { dataDoIso } from "@/lib/formato";
+import { registrarValoresHora } from "@/lib/domain/valores-hora";
 import { obterPessoaAtual } from "@/lib/sessao";
-import type { TipoDeValor } from "@/lib/types/valor-hora";
+import { avisoDoRegistro, type ErrosPorCampo, textoDoCampo, textosDeValidacao } from "@/lib/textos-valor-hora";
 
-export type MotivoRegistrar =
+export type MotivoRegistrarValor =
   | "sem-permissao"
   | "validacao"
   | "conflito"
   | "nao-alocada"
-  | "pessoa-inativa"
   | "projeto-arquivado"
-  | "sem-cobranca"
+  | "pessoa-inativa"
+  | "projeto-interno"
   | "servico";
-// `campo` diz onde a tela põe a mensagem: junto do campo com erro ou, em `geral`, acima do botão.
-export type CampoDoRegistro = TipoDeValor | "data" | "geral";
+
+// Padrão "Erro por campo da action": cada texto de `campos` aparece junto do campo.
 export type ResultadoRegistrarValor =
-  | { ok: true; gravados: { tipo: TipoDeValor; centavos: number }[]; aPartirDe: string }
-  | { ok: false; motivo: MotivoRegistrar; erro: string; campo: CampoDoRegistro };
+  | { ok: true; aviso: string }
+  | { ok: false; motivo: MotivoRegistrarValor; erro: string; campos: ErrosPorCampo };
 
-const NOME_DO_TIPO: Record<TipoDeValor, string> = { pago: "valor pago", cobrado: "valor cobrado" };
-
-function falha(motivo: MotivoRegistrar, erro: string, campo: CampoDoRegistro = "geral"): ResultadoRegistrarValor {
-  return { ok: false, motivo, erro, campo };
+function falha(motivo: MotivoRegistrarValor, erro: string, campos: ErrosPorCampo = {}): ResultadoRegistrarValor {
+  return { ok: false, motivo, erro, campos };
 }
 
 export async function registrarValorHora(
@@ -34,39 +31,20 @@ export async function registrarValorHora(
 ): Promise<ResultadoRegistrarValor> {
   const pessoa = await obterPessoaAtual();
   if (!pessoa || pessoa.papel !== "gestor") {
-    return falha("sem-permissao", "Só gestores podem registrar valor hora.");
+    return falha("sem-permissao", "Só gestores podem definir o valor hora.");
   }
-  const projetoId = String(formData.get("projetoId") ?? "").trim();
-  const pessoaId = String(formData.get("pessoaId") ?? "").trim();
-
-  const aPartirDe = lerData(String(formData.get("data") ?? ""));
-  if (!aPartirDe) return falha("validacao", "Informe a data no formato dd/mm/aaaa, como 01/02/2027.", "data");
-
-  const centavos: Record<TipoDeValor, number | null> = { pago: null, cobrado: null };
-  for (const tipo of ["pago", "cobrado"] as const) {
-    const leitura = lerReais(String(formData.get(tipo) ?? ""));
-    if (leitura.ok) {
-      centavos[tipo] = leitura.valor;
-    } else if (leitura.motivo === "zero") {
-      return falha("validacao", `O ${NOME_DO_TIPO[tipo]} precisa ser maior que zero.`, tipo);
-    } else if (leitura.motivo === "alto") {
-      return falha("validacao", `O ${NOME_DO_TIPO[tipo]} é alto demais. Informe um valor menor, como 84,50.`, tipo);
-    } else if (leitura.motivo === "formato") {
-      return falha("validacao", `Informe o ${NOME_DO_TIPO[tipo]} em reais, como 84,50.`, tipo);
-    }
-  }
-  if (centavos.pago === null && centavos.cobrado === null) {
-    return falha("validacao", "Preencha o valor pago, o valor cobrado ou os dois.");
-  }
+  const texto = (campo: string) => String(formData.get(campo) ?? "");
+  const projetoId = texto("projetoId").trim();
+  const pessoaId = texto("pessoaId").trim();
 
   let resultado;
   try {
     resultado = await registrarValoresHora(await getDb(), {
       projetoId,
       pessoaId,
-      pagoCentavos: centavos.pago,
-      cobradoCentavos: centavos.cobrado,
-      aPartirDe,
+      pago: texto("pago"),
+      cobrado: texto("cobrado"),
+      data: texto("data"),
       porId: pessoa.id,
     });
   } catch (erro) {
@@ -76,27 +54,30 @@ export async function registrarValorHora(
 
   if (!resultado.ok) {
     switch (resultado.erro) {
+      case "validacao":
+        // Projeto interno não tem o campo cobrado no formulário: a mensagem geral fala só do pago.
+        return falha("validacao", "Confira os campos.", textosDeValidacao(resultado.campos, formData.has("cobrado")));
       case "sem-permissao":
-        return falha("sem-permissao", "Só gestores podem registrar valor hora.");
+        return falha("sem-permissao", "Só gestores podem definir o valor hora.");
       case "nao-alocada":
         return falha("nao-alocada", "Essa pessoa não está mais neste projeto.");
-      case "pessoa-inativa":
       case "projeto-arquivado":
-        return falha(resultado.erro, "Pessoa inativa ou projeto arquivado: os valores ficam só para consulta.");
-      case "sem-cobranca":
-        return falha("sem-cobranca", "Projeto interno não cobra de ninguém: registre só o valor pago.", "cobrado");
+        return falha("projeto-arquivado", "Este projeto está arquivado: os valores ficam só para consulta.");
+      case "pessoa-inativa":
+        return falha("pessoa-inativa", "Essa pessoa está inativa: os valores ficam só para consulta.");
+      case "projeto-interno":
+        return falha("projeto-interno", "Projeto interno não tem valor cobrado.");
       case "conflito": {
-        const tipo = resultado.tipos?.[0] ?? "pago";
-        return falha(
-          "conflito",
-          `Já existe ${NOME_DO_TIPO[tipo]} vigente a partir de ${dataDoIso(aPartirDe)}. Escolha outra data.`,
-          tipo,
-        );
+        const campos: ErrosPorCampo = {};
+        for (const tipo of ["pago", "cobrado"] as const) {
+          if (resultado.campos[tipo]) campos[tipo] = textoDoCampo(tipo, "conflito", resultado.aPartirDe);
+        }
+        return falha("conflito", "Já existe valor vigente nessa data. Escolha outra data.", campos);
       }
     }
   }
 
-  revalidatePath(`/projetos/${projetoId}/pessoas/${pessoaId}`);
   revalidatePath(`/projetos/${projetoId}`);
-  return { ok: true, gravados: resultado.gravados, aPartirDe: resultado.aPartirDe };
+  revalidatePath(`/projetos/${projetoId}/pessoas/${pessoaId}`);
+  return { ok: true, aviso: avisoDoRegistro(resultado.registrados, resultado.aPartirDe) };
 }

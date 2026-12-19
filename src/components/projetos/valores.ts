@@ -1,57 +1,72 @@
-// O que a simulação do valor hora (#18 e #19, só com ?estado= fora da produção) ainda aplica em memória. As regras
-// de verdade estão em src/lib/domain/valores-hora.ts; este arquivo some quando a simulação sair.
-import { lerData, lerReais } from "@/lib/domain/valores-hora";
-import { dataDoIso, reais } from "@/lib/formato";
-import type { TipoDeValor, ValorHora } from "@/lib/types/valor-hora";
+// O valor hora (#18 e #19) na simulação do protótipo (?estado=, nunca em produção). As regras são as de
+// src/lib/domain/valores-hora.ts: aqui só se ajusta a forma (por pessoa) e se grava em memória.
+import {
+  type CamposDoRegistro,
+  historico as historicoDoDominio,
+  lerData,
+  lerReais,
+  valorEmVigor as valorEmVigorDoDominio,
+  valorProgramado as valorProgramadoDoDominio,
+} from "@/lib/domain/valores-hora";
+import { avisoDoRegistro, type ErrosPorCampo, textoDoCampo, textosDeValidacao } from "@/lib/textos-valor-hora";
+import type { PeriodoDeValor, TipoDeValor, ValorHora } from "@/lib/types/valor-hora";
 import { idSimulado } from "./simulacao";
 
-export const NOME_DO_TIPO: Record<TipoDeValor, string> = { pago: "valor pago", cobrado: "valor cobrado" };
+export { lerData, lerReais };
 
-export type ErrosDoRegistro = Partial<Record<TipoDeValor | "data" | "geral", string>>;
+function daPessoa(valores: ValorHora[], pessoaId: string): ValorHora[] {
+  return valores.filter((v) => v.pessoaId === pessoaId);
+}
 
-export type ResultadoDoRegistro =
-  | { ok: true; valores: ValorHora[]; novos: ValorHora[]; aPartirDe: string }
-  | { ok: false; erros: ErrosDoRegistro };
+export function valorEmVigor(valores: ValorHora[], pessoaId: string, tipo: TipoDeValor, dia: string): ValorHora | null {
+  return valorEmVigorDoDominio(daPessoa(valores, pessoaId), tipo, dia);
+}
 
-// Registra um ou os dois valores a partir da data. Tudo ou nada: com um erro em qualquer campo, nenhum valor é
-// registrado. `comCobrado` é falso no projeto interno (não se cobra de ninguém).
-export function registrarValores(
+export function valorProgramado(valores: ValorHora[], pessoaId: string, tipo: TipoDeValor, dia: string): ValorHora | null {
+  return valorProgramadoDoDominio(daPessoa(valores, pessoaId), tipo, dia);
+}
+
+export function historico(valores: ValorHora[], pessoaId: string, tipo: TipoDeValor, dia: string): PeriodoDeValor[] {
+  return historicoDoDominio(daPessoa(valores, pessoaId), tipo, dia);
+}
+
+export type ResultadoDoRegistroSimulado =
+  | { ok: true; valores: ValorHora[]; aviso: string }
+  | { ok: false; campos: ErrosPorCampo };
+
+// Registra em memória, só para a tela simulada: a mesma validação do domínio, tudo ou nada. `comCobrado` é falso no
+// projeto interno (não se cobra de ninguém).
+export function registrarValoresSimulado(
   valores: ValorHora[],
   pedido: { projetoId: string; pessoaId: string; pago: string; cobrado: string; data: string; comCobrado: boolean },
-): ResultadoDoRegistro {
-  const erros: ErrosDoRegistro = {};
+): ResultadoDoRegistroSimulado {
+  const campos: CamposDoRegistro = {};
   const aPartirDe = lerData(pedido.data);
-  if (!aPartirDe) erros.data = "Informe a data no formato dd/mm/aaaa, como 01/02/2027.";
+  if (!aPartirDe) campos.data = "formato";
 
-  const tipos: TipoDeValor[] = pedido.comCobrado ? ["pago", "cobrado"] : ["pago"];
   const lidos: { tipo: TipoDeValor; centavos: number }[] = [];
   let algum = false;
-  for (const tipo of tipos) {
+  for (const tipo of pedido.comCobrado ? (["pago", "cobrado"] as const) : (["pago"] as const)) {
     const leitura = lerReais(tipo === "pago" ? pedido.pago : pedido.cobrado);
-    if (!leitura.ok && leitura.motivo === "vazio") continue;
-    algum = true;
-    const nome = NOME_DO_TIPO[tipo];
-    if (!leitura.ok) {
-      erros[tipo] =
-        leitura.motivo === "zero"
-          ? `O ${nome} precisa ser maior que zero.`
-          : leitura.motivo === "alto"
-            ? `O ${nome} é alto demais. Informe um valor menor, como 84,50.`
-            : `Informe o ${nome} em reais, como 84,50.`;
-      continue;
+    if (leitura.ok) {
+      algum = true;
+      lidos.push({ tipo, centavos: leitura.centavos });
+    } else if (leitura.motivo !== "vazio") {
+      algum = true;
+      campos[tipo] = leitura.motivo;
     }
-    if (aPartirDe && valores.some((v) => v.pessoaId === pedido.pessoaId && v.tipo === tipo && v.aPartirDe === aPartirDe)) {
-      erros[tipo] = `Já existe ${nome} vigente a partir de ${dataDoIso(aPartirDe)}. Escolha outra data.`;
-      continue;
-    }
-    lidos.push({ tipo, centavos: leitura.valor });
   }
-  if (!algum) {
-    erros.geral = pedido.comCobrado
-      ? "Preencha o valor pago, o valor cobrado ou os dois."
-      : "Preencha o valor pago.";
+  if (!algum) campos.geral = "nenhum";
+  if (Object.keys(campos).length > 0 || !aPartirDe) {
+    return { ok: false, campos: textosDeValidacao(campos, pedido.comCobrado) };
   }
-  if (Object.keys(erros).length > 0 || !aPartirDe) return { ok: false, erros };
+
+  const conflitos: ErrosPorCampo = {};
+  for (const l of lidos) {
+    const repetido = daPessoa(valores, pedido.pessoaId).some((v) => v.tipo === l.tipo && v.aPartirDe === aPartirDe);
+    if (repetido) conflitos[l.tipo] = textoDoCampo(l.tipo, "conflito", aPartirDe);
+  }
+  if (Object.keys(conflitos).length > 0) return { ok: false, campos: conflitos };
 
   const novos = lidos.map(
     (l): ValorHora => ({
@@ -63,11 +78,5 @@ export function registrarValores(
       aPartirDe,
     }),
   );
-  return { ok: true, valores: [...valores, ...novos], novos, aPartirDe };
-}
-
-// A frase do role="status" depois de registrar: o que mudou e que o passado não muda.
-export function avisoDoRegistro(gravados: { tipo: TipoDeValor; centavos: number }[], aPartirDe: string): string {
-  const oQue = gravados.map((v) => `${NOME_DO_TIPO[v.tipo]} de ${reais(v.centavos)}`).join(" e ");
-  return `Registrado: ${oQue} a partir de ${dataDoIso(aPartirDe)}. As horas de antes dessa data não mudam.`;
+  return { ok: true, valores: [...valores, ...novos], aviso: avisoDoRegistro(lidos, aPartirDe) };
 }

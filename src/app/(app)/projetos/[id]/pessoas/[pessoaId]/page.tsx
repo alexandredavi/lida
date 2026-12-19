@@ -7,7 +7,7 @@ import { AvisoErroDaPagina } from "@/components/aviso-erro-da-pagina";
 import { TelaValorHora, ValorHoraCarregando } from "@/components/projetos/tela-valor-hora";
 import { buttonVariants } from "@/components/ui/button";
 import { getDb } from "@/db";
-import { obterValoresDaPessoa } from "@/lib/domain/valores-hora";
+import { obterValorHoraDaPessoa } from "@/lib/domain/valores-hora";
 import { dataCompleta, hojeIso } from "@/lib/formato";
 import { ALOCACOES_SIMULADAS, TIME_SIMULADO } from "@/lib/mocks/alocacoes";
 import { CLIENTES_SIMULADOS } from "@/lib/mocks/clientes";
@@ -18,10 +18,7 @@ import { obterPessoaAtual } from "@/lib/sessao";
 
 export const metadata: Metadata = { title: "Valor hora · Lida" };
 
-const ESTADOS_SIMULADOS = ["padrao", "vazio", "carregando", "erro"];
-
-// O valor hora de uma pessoa num projeto (#18 e #19). Só o gestor a abre: para os outros, 404. Com ?estado= conhecido
-// e fora da produção, mostra a simulação do protótipo, sem tocar o banco.
+// O valor hora de uma pessoa num projeto (#18 e #19). Só o gestor a abre, e a barreira é a do servidor (AC-18.4).
 export default function ValorHoraPage({ params, searchParams }: PageProps<"/projetos/[id]/pessoas/[pessoaId]">) {
   return (
     <Suspense fallback={<ValorHoraCarregando />}>
@@ -30,6 +27,8 @@ export default function ValorHoraPage({ params, searchParams }: PageProps<"/proj
   );
 }
 
+const ESTADOS_SIMULADOS = ["padrao", "vazio", "carregando", "erro"];
+
 async function Conteudo({
   params,
   searchParams,
@@ -37,6 +36,7 @@ async function Conteudo({
   await connection();
   const [{ id, pessoaId }, { estado, como }] = await Promise.all([params, searchParams]);
 
+  // Simulação do protótipo: só com ?estado= conhecido e fora da produção. Nunca toca o banco.
   if (typeof estado === "string" && ESTADOS_SIMULADOS.includes(estado) && prototipoSemLoginPermitido()) {
     // AC-18.4: a profissional não chega aos valores, nem pelo endereço.
     if (comoNoPrototipo(como) === "profissional") notFound();
@@ -80,10 +80,11 @@ async function Conteudo({
     );
   }
 
+  // Dados reais: a sessão é conferida antes de qualquer leitura. A profissional recebe 404, e o domínio recusa de novo.
   const atual = await obterPessoaAtual();
   if (!atual) throw new Error("Sessão ausente: o layout deveria ter redirecionado para /entrar.");
-  const dados = await obterValoresDaPessoa(await getDb(), { projetoId: id, pessoaId, porId: atual.id });
-  // Sem permissão (não é gestor), projeto inexistente ou pessoa fora do projeto: 404.
+  if (atual.papel !== "gestor") notFound();
+  const dados = await obterValorHoraDaPessoa(await getDb(), { projetoId: id, pessoaId, porId: atual.id });
   if (!dados) notFound();
   return (
     <TelaValorHora
@@ -92,7 +93,7 @@ async function Conteudo({
         id: dados.projeto.id,
         clienteId: dados.projeto.clienteId,
         nome: dados.projeto.nome,
-        cadastradoEm: "",
+        cadastradoEm: dataCompleta(dados.projeto.createdAt),
         arquivadoEm: dados.projeto.arquivadoEm ? dataCompleta(dados.projeto.arquivadoEm) : undefined,
       }}
       cliente={dados.projeto.clienteId ? { id: dados.projeto.clienteId, nome: dados.projeto.clienteNome ?? "" } : null}
@@ -103,7 +104,14 @@ async function Conteudo({
         ativo: dados.pessoa.ativo,
         alocadaEm: dataCompleta(dados.pessoa.alocadaEm),
       }}
-      valores={dados.valores}
+      valores={dados.valores.map((v) => ({
+        id: `${v.tipo}-${v.aPartirDe}`,
+        projetoId: id,
+        pessoaId,
+        tipo: v.tipo,
+        centavos: v.centavos,
+        aPartirDe: v.aPartirDe,
+      }))}
       hoje={hojeIso()}
     />
   );

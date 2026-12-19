@@ -1,5 +1,5 @@
 {
-  "id": "5da028b5-f76b-4096-b018-fc9cdb80155e",
+  "id": "eef905a5-62e3-4149-ad8b-d0ad3d896066",
   "prevId": "32eca654-a7c2-4b7d-9e05-d29d05317c22",
   "version": "7",
   "dialect": "postgresql",
@@ -700,6 +700,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "criado_por_id": {
+          "name": "criado_por_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -709,17 +715,26 @@
         }
       },
       "indexes": {
-        "valor_hora_pessoa_idx": {
-          "name": "valor_hora_pessoa_idx",
+        "valor_hora_projeto_id_idx": {
+          "name": "valor_hora_projeto_id_idx",
           "columns": [
             {
-              "expression": "pessoa_id",
+              "expression": "projeto_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
-            },
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "valor_hora_pessoa_id_idx": {
+          "name": "valor_hora_pessoa_id_idx",
+          "columns": [
             {
-              "expression": "projeto_id",
+              "expression": "pessoa_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -757,6 +772,19 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "valor_hora_criado_por_id_user_id_fk": {
+          "name": "valor_hora_criado_por_id_user_id_fk",
+          "tableFrom": "valor_hora",
+          "tableTo": "user",
+          "columnsFrom": [
+            "criado_por_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -780,7 +808,7 @@
         },
         "valor_hora_centavos_check": {
           "name": "valor_hora_centavos_check",
-          "value": "\"valor_hora\".\"centavos\" > 0"
+          "value": "\"valor_hora\".\"centavos\" > 0 and \"valor_hora\".\"centavos\" <= 10000000"
         }
       },
       "isRLSEnabled": false

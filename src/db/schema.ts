@@ -145,8 +145,9 @@ export const alocacao = pgTable(
   (t) => [primaryKey({ columns: [t.projetoId, t.pessoaId] }), index("alocacao_pessoa_id_idx").on(t.pessoaId)],
 );
 
-// #18 e #19 — Valor hora: uma linha por (projeto, pessoa, tipo, a_partir_de). O fim do período não é guardado: é a
-// véspera do valor seguinte do mesmo tipo. Sem FK para `alocacao`: remover a pessoa não apaga o histórico.
+// #18 — Valor hora: uma linha por valor (pago ou cobrado) de uma pessoa num projeto, com o dia em que passa a
+// valer. O fim do período não é guardado: é a véspera do próximo valor do mesmo tipo. Sem FK para `alocacao`:
+// remover e realocar a pessoa não apaga o histórico. Dois valores do mesmo tipo não começam no mesmo dia.
 export const valorHora = pgTable(
   "valor_hora",
   {
@@ -160,13 +161,17 @@ export const valorHora = pgTable(
     tipo: text("tipo").notNull(),
     centavos: integer("centavos").notNull(),
     aPartirDe: date("a_partir_de", { mode: "string" }).notNull(),
+    criadoPorId: text("criado_por_id")
+      .notNull()
+      .references(() => user.id),
     createdAt: criadoEm(),
   },
   (t) => [
     check("valor_hora_tipo_check", sql`${t.tipo} in ('pago', 'cobrado')`),
-    check("valor_hora_centavos_check", sql`${t.centavos} > 0`),
+    check("valor_hora_centavos_check", sql`${t.centavos} > 0 and ${t.centavos} <= 10000000`),
     unique("valor_hora_vigencia_unique").on(t.projetoId, t.pessoaId, t.tipo, t.aPartirDe),
-    index("valor_hora_pessoa_idx").on(t.pessoaId, t.projetoId),
+    index("valor_hora_projeto_id_idx").on(t.projetoId),
+    index("valor_hora_pessoa_id_idx").on(t.pessoaId),
   ],
 );
 
