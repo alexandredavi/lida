@@ -2,7 +2,7 @@
 issue: 20
 epic: 7
 slug: lancar-horas
-status: design
+status: spec
 ---
 
 # #20 — Lançar horas manualmente
@@ -112,6 +112,89 @@ Capturas de `/horas` nos quatro estados e nos três roteiros (lançar em 02/12, 
 
 ## Técnica
 
-<!-- Preenchido por /fsf:spec: modelo de dados, contratos, regras, plano de testes, troca dos mocks, decisões. -->
+### Visão geral
 
-_Pendente._
+A tela `/horas`, que hoje é só protótipo, passa a ler e gravar no banco: a pessoa da sessão vê os projetos ativos em que está alocada, lança um apontamento (projeto, data, duração, descrição, não faturável) e vê as próprias horas por dia. Nasce a tabela `apontamento`, base do timer (#21), da edição (#22), do fechamento (#23 a #26) e da cobrança (#27 e #28). A validação sai do cliente e passa a ser do servidor: o domínio devolve códigos por campo, e a action traduz para PT-BR. O item Horas entra na navegação normal e a página deixa de dar `notFound()` em produção.
+
+### Modelo de dados
+
+| Tabela | Coluna | Tipo | Regras |
+|---|---|---|---|
+| `apontamento` (nova) | `id` | text | PK (`crypto.randomUUID()` no domínio) |
+| | `pessoa_id` | text | not null, FK `user.id`. Quem trabalhou (na #20, sempre a pessoa da sessão) |
+| | `projeto_id` | text | not null, FK `projeto.id`. Sem FK para `alocacao`: remover a pessoa do projeto não apaga o histórico (como no `valor_hora`) |
+| | `data` | date (`mode: "string"`) | not null. O dia trabalhado (aaaa-mm-dd), sem fuso |
+| | `minutos` | integer | not null, check `minutos > 0 and minutos <= 1440` |
+| | `descricao` | text | not null, check `char_length(descricao) between 1 and 500` (já sem espaços nas pontas) |
+| | `faturavel` | boolean | not null. Gravado no lançamento: `false` se o projeto é interno ou a pessoa marcou não faturável |
+| | `created_at` | timestamptz | not null, default now() |
+| | índices | | `(pessoa_id, data)` para a lista da pessoa e o fechamento por profissional; `(projeto_id, data)` para a cobrança por cliente |
+
+Migração só aditiva (tabela nova). O reset dos testes já zera todas as tabelas.
+
+### Regras de negócio
+
+- `registrarApontamento(db, dados)` em `src/lib/domain/apontamentos.ts` — valida os campos (`validarApontamento`) e grava num único `INSERT … SELECT … WHERE EXISTS … RETURNING`: só grava se a pessoa está ativa, alocada no projeto, e o projeto e o cliente dele não estão arquivados. `faturavel` = projeto com cliente e não marcado como não faturável. Sem linha devolvida, uma leitura diz o motivo (`nao-alocada`, `projeto-arquivado`, `pessoa-inativa`) (AC-20.1, AC-20.2)
+- `validarApontamento(campos)` em `src/lib/domain/apontamentos.ts` (pura) — projeto vazio, data inválida (`lerData` de `valores-hora.ts`, ano de 2000 a 2100), duração vazia, ilegível, zero ou acima de 24h, descrição vazia ou com mais de 500 caracteres: devolve só códigos por campo, nunca o texto da tela (AC-20.3)
+- `lerDuracao(texto)` em `src/lib/domain/apontamentos.ts` (pura) — "2h30", "2h", "45min", "2:30", "2,5" e "2.5" viram minutos; texto que não é duração vira `null`; "0" vira 0 (AC-20.1, AC-20.3)
+- `duracaoCurta(minutos)` em `src/lib/domain/apontamentos.ts` (pura) — 150 vira "2h30", 300 vira "5h00" (AC-20.1)
+- `agruparPorDia(apontamentos)` em `src/lib/domain/apontamentos.ts` (pura) — um grupo por dia, do mais recente ao mais antigo, com o total do dia; dentro do dia, o último lançado vem antes (AC-20.1)
+- `listarProjetosParaApontar(db, pessoaId)` em `src/lib/domain/apontamentos.ts` — só projetos em que a pessoa está alocada, sem arquivamento do projeto nem do cliente, com o nome do cliente (`null` no interno), em ordem de nome; pessoa inativa não tem nenhum (AC-20.1, AC-20.4)
+- `listarApontamentos(db, pessoaId)` em `src/lib/domain/apontamentos.ts` — as últimas 200 linhas da pessoa, da data mais recente para a mais antiga e, no mesmo dia, o último lançado primeiro; só as dela, nunca de outra pessoa. Inclui projeto hoje arquivado ou do qual ela saiu (AC-20.1, AC-20.2)
+
+### Contratos
+
+- **Leitura:** `listarProjetosParaApontar` e `listarApontamentos` → `src/app/(app)/horas/page.tsx` (confere `obterPessoaAtual()` antes) → `TelaHoras` com `ProjetoParaApontar[]` e `Apontamento[]` de `src/lib/types/apontamento.ts` (o tipo não muda).
+- **Server action** `lancarHoras(anterior, formData)` em `src/app/(app)/horas/actions.ts` → `{ ok: true, aviso, apontamento }` · `{ ok: false, motivo, erro, campos }` (padrão "Erro por campo da action"). Lê a pessoa da sessão; sem sessão devolve `sem-permissao`. Campos do formulário: `projetoId`, `data`, `duracao`, `descricao`, `naoFaturavel`. Revalida `/horas`. erros:
+  - `validacao` · "Confira os campos." com `campos`: "Escolha o projeto.", "Informe a data." / "Use a data no formato dd/mm/aaaa.", "Informe a duração. Ex.: 2h30." / "Não entendi a duração. Escreva como 2h30, 45min ou 1,5." / "A duração precisa ser maior que zero." / "A duração passa de 24h num dia só.", "Escreva o que você fez." / "A descrição passa de 500 caracteres."
+  - `nao-alocada` · "Você não está mais neste projeto. Peça ao gestor para alocar você."
+  - `projeto-arquivado` · "Este projeto foi arquivado. Escolha outro projeto."
+  - `sem-permissao` (sem sessão) · "Entre de novo para lançar horas."
+  - `pessoa-inativa` · "Sua conta está inativa."
+  - `servico` · "Não foi possível lançar agora. Nada foi salvo; tente de novo."
+  - Aviso de sucesso: "2h30 lançadas em Portal, 02/12/2026." (com ", como não faturável" só quando marcado num projeto com cliente), o mesmo texto do protótipo, em `src/lib/textos-apontamento.ts`.
+
+### Troca dos mocks
+
+| Mock do protótipo | Vira |
+|---|---|
+| `APONTAMENTOS_SIMULADOS` (`src/lib/mocks/apontamentos.ts`) | `listarApontamentos(db, pessoa.id)`; o mock fica só para `?estado=` |
+| `ALOCACOES_SIMULADAS` + `PROJETOS_SIMULADOS` + `CLIENTES_SIMULADOS` em `projetosParaApontar` | `listarProjetosParaApontar(db, pessoa.id)` |
+| `PROFISSIONAL_DO_PROTOTIPO` na página | `obterPessoaAtual()` (a simulação só com `?estado=` e `prototipoSemLoginPermitido()`) |
+| `validarApontamento`, `lerDuracao`, `duracaoCurta`, `agruparPorDia` em `src/components/horas/apontar.ts` | `src/lib/domain/apontamentos.ts`; `apontar.ts` é apagado (`diaDaSemana` vai junto para o domínio, pura) |
+| `aoSalvar` em memória do `FormApontamento` | `lancarHoras` com `useActionState`; a tela limpa duração, descrição e a caixa no sucesso e mantém projeto e data. Na simulação (`?estado=`), segue em memória, sem tocar o banco |
+| `notFound()` em produção e `NAVEGACAO_DO_PROTOTIPO` | Saem: Horas entra em `NAVEGACAO` e `comPrototipo` do `AppShell` perde o motivo de existir |
+
+### Estados reais
+
+| Estado | Como aparece com dados reais |
+|---|---|
+| Vazio | Sem projeto ativo alocado → `EstadoVazio` "Você ainda não está em nenhum projeto" (sem formulário). Alocada sem horas → o texto "Nenhuma hora lançada ainda. O que você lançar aparece aqui, separado por dia." na lista |
+| Carregando | `CarregandoLista` (rótulo "Carregando suas horas") no fallback do Suspense da página |
+| Erro | `src/app/(app)/horas/error.tsx` com `AvisoDeErro` e `retry` (já existe); falha da action vira a mensagem `servico` junto do formulário, sem perder o que foi digitado |
+
+### Plano de testes
+
+Preparação comum (só pela UI): o gestor Bruno entra, cadastra o cliente Acme e o projeto Portal e aloca a profissional Larissa (como nos testes da #18); a Larissa entra num segundo contexto do navegador e abre `/horas`.
+
+| AC | Teste de aceite (`e2e/20-lancar-horas.spec.ts`) | Como preparar o "Dado" | Unidade (Vitest) |
+|---|---|---|---|
+| AC-20.1 | `AC-20.1 — Lança horas num projeto`: escolhe Portal, data 02/12/2026, 2h30, "Reunião de kickoff"; confere o grupo de 02/12/2026 com a linha e 2h30 | Gestor cadastra Acme e Portal e aloca Larissa pela UI | `registrarApontamento` (grava e devolve o apontamento), `lerDuracao`, `duracaoCurta`, `agruparPorDia`, `listarProjetosParaApontar`, `listarApontamentos` |
+| AC-20.2 | `AC-20.2 — Marca como não faturável`: marca a caixa, lança e confere a marca "Não faturável" na linha nova | Igual ao AC-20.1 | `registrarApontamento` (`faturavel` falso com a caixa marcada, falso no projeto interno, verdadeiro no projeto com cliente) |
+| AC-20.3 | `AC-20.3 — Campos obrigatórios`: sem projeto, duração 0 e descrição vazia; confere as três mensagens (`role=alert`) e que a lista não ganha linha | Igual ao AC-20.1 | `validarApontamento` (um código por campo), `registrarApontamento` (não grava com campo inválido) |
+| AC-20.4 | `AC-20.4 — Sem projetos alocados`: a Larissa entra sem alocação e vê a mensagem de pedir ao gestor; sem formulário | Só o reset: Larissa existe sem nenhuma alocação | `listarProjetosParaApontar` (vazio sem alocação, com projeto arquivado e com pessoa inativa) |
+
+Também em unidade (regras sem AC próprio, de segurança): `registrarApontamento` recusa projeto onde a pessoa não está alocada, projeto ou cliente arquivado e pessoa inativa; `listarApontamentos` não devolve horas de outra pessoa; descrição de 501 caracteres e minutos acima de 1440 são barrados.
+
+### Decisões e riscos
+
+- **Tabela `apontamento` guarda `faturavel` no lançamento**, e não o deriva depois do projeto — o projeto interno nunca é faturável e o fechamento e a cobrança leem o que foi lançado. Sem `valor_hora` copiado: o valor vigente na data é calculado no fechamento (#23), como o PRD pede.
+- **Duração em minutos inteiros**, até 1440 por apontamento, sem segundos (o timer da #21 arredonda para minuto ao salvar). A tela mostra `2h30`, sempre com os minutos; o DS pede hh:mm:ss só para o timer.
+- **Validação só no servidor**, sem repetir no cliente: o padrão "Erro por campo da action" (#18) vale; o formulário passa de `noValidate` com validação local para `useActionState` e a tela não perde o digitado quando falha. Isso troca o `validarApontamento` do protótipo (em `src/components/horas/apontar.ts`) pelo do domínio.
+- **Datas aceitas de 2000 a 2100**, como no valor hora (`lerData` reaproveitada de `valores-hora.ts`, em vez de uma segunda cópia). Data futura é permitida: o PRD não proíbe, e o fechamento mostra o que foi lançado; registrado como risco, caso a #22 ou o review peçam um limite.
+- **Lista limitada às últimas 200 linhas**, sem filtro por mês, para o teste de aceite (data fixa 02/12/2026) não depender do dia em que roda. Paginação e filtro por mês ficam para quando a lista crescer (risco baixo no MVP). (escolha do Mr. Whiz) — alternativa: só o mês corrente e o anterior, o que exigiria `page.clock` no servidor, que não alcança.
+- **Quem lança é sempre a pessoa da sessão**, gestor ou profissional (o gestor alocado também aponta; "apontar por outra pessoa" está fora de escopo). A action nunca lê `pessoaId` do formulário. (escolha do Mr. Whiz) — alternativa: só profissional, o que impediria o gestor-sócio de apontar as próprias horas.
+- **Projeto arquivado ou pessoa removida do projeto depois de lançar**: as horas ficam na lista (o projeto aparece pelo nome, o que a lista do protótipo já mostra), mas não entram em novas escolhas.
+- **Padrões novos em `docs/arquitetura.md`:** "Lançamento por pessoa da sessão" (a action lê a pessoa só da sessão e o domínio confere alocação e arquivamento no mesmo `INSERT … SELECT`). A regra 8 de "Login e modo protótipo" deixa de citar `/horas` como exemplo vivo: o dev da #20 move o item para a navegação normal. Nenhuma tela antiga muda.
+- **Componentes:** nenhum componente novo em `estados/` nem `comum/`; a lista por dia e o formulário seguem na área `src/components/horas/` (nenhuma outra área as usa hoje). A #21 vai usar a lista: quando usar, ela sobe para `comum/` (regra 2 de Componentes).
+- **Risco de sobreposição com a #21:** a coluna `minutos` e os índices servem ao timer; se o timer precisar de início e fim, a #21 acrescenta colunas nuláveis (migração aditiva).
