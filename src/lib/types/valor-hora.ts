@@ -17,8 +17,8 @@ export type ValorHora = {
 };
 
 // Uma linha do histórico: o valor e até quando ele valeu (a véspera do próximo do mesmo tipo).
-export type PeriodoDeValor = {
-  valor: ValorHora;
+export type PeriodoDeValor<T = ValorHora> = {
+  valor: T;
   // aaaa-mm-dd, ou null quando nenhum valor posterior o substitui.
   ate: string | null;
   situacao: "encerrado" | "em-vigor" | "programado";

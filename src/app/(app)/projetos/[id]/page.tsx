@@ -9,6 +9,7 @@ import { ProjetoCarregando, TelaProjeto } from "@/components/projetos/tela-proje
 import { buttonVariants } from "@/components/ui/button";
 import { getDb } from "@/db";
 import { listarPessoasParaAlocar, obterProjetoComPessoas } from "@/lib/domain/alocacoes";
+import { listarValoresDoProjeto } from "@/lib/domain/valores-hora";
 import { dataCompleta, hojeIso } from "@/lib/formato";
 import { ALOCACOES_SIMULADAS, TIME_SIMULADO } from "@/lib/mocks/alocacoes";
 import { CLIENTES_SIMULADOS } from "@/lib/mocks/clientes";
@@ -17,6 +18,7 @@ import { VALORES_HORA_SIMULADOS } from "@/lib/mocks/valores-hora";
 import { comoNoPrototipo, prototipoSemLoginPermitido } from "@/lib/prototipo";
 import { obterPessoaAtual } from "@/lib/sessao";
 import type { OpcaoDePessoa, PessoaDoProjeto } from "@/lib/types/alocacao";
+import type { ValorHora } from "@/lib/types/valor-hora";
 
 export const metadata: Metadata = { title: "Projeto · Lida" };
 
@@ -93,6 +95,16 @@ async function Conteudo({ params, searchParams }: Pick<PageProps<"/projetos/[id]
   // #17: só o gestor vê os arquivados.
   if (!podeAlocar && dados.projeto.arquivadoEm) notFound();
   const opcoes = podeAlocar ? await listarPessoasParaAlocar(db, id) : [];
+  // #18: só o gestor recebe os valores hora (AC-18.4): para a profissional a leitura nem é chamada.
+  const doBanco = podeAlocar ? await listarValoresDoProjeto(db, { projetoId: id, porId: pessoa.id }) : null;
+  const valores: ValorHora[] | undefined = doBanco?.map((v) => ({
+    id: `${v.pessoaId}-${v.tipo}-${v.aPartirDe}`,
+    projetoId: id,
+    pessoaId: v.pessoaId,
+    tipo: v.tipo,
+    centavos: v.centavos,
+    aPartirDe: v.aPartirDe,
+  }));
   return (
     <TelaProjeto
       projeto={{
@@ -120,6 +132,8 @@ async function Conteudo({ params, searchParams }: Pick<PageProps<"/projetos/[id]
       }))}
       opcoes={opcoes}
       podeAlocar={podeAlocar}
+      valores={valores}
+      hoje={hojeIso()}
     />
   );
 }
