@@ -314,6 +314,62 @@ describe("registrarValoresHora", () => {
     expect(lista?.map((v) => v.centavos)).toEqual([8000, 7840]);
   });
 
+  it("uma data posterior encerra o anterior na véspera (AC-19.1)", async () => {
+    const { db, gestor, ana, projeto } = await cenario();
+    const base = { projetoId: projeto.id, pessoaId: ana.id, porId: gestor.id, cobrado: "" };
+    await registrarValoresHora(db, { ...base, pago: "80,00", data: "01/12/2026" });
+    const r = await registrarValoresHora(db, { ...base, pago: "90,00", data: "01/02/2027" });
+    expect(r.ok).toBe(true);
+    const dados = await obterValorHoraDaPessoa(db, { projetoId: projeto.id, pessoaId: ana.id, porId: gestor.id });
+    const h = historico(dados?.valores ?? [], "pago", "2027-03-01");
+    expect(h.map((p) => [p.valor.centavos, p.valor.aPartirDe, p.ate, p.situacao])).toEqual([
+      [9000, "2027-02-01", null, "em-vigor"],
+      [8000, "2026-12-01", "2027-01-31", "encerrado"],
+    ]);
+  });
+
+  it("aceita data anterior ao primeiro valor e entre dois valores", async () => {
+    const { db, gestor, ana, projeto } = await cenario();
+    const base = { projetoId: projeto.id, pessoaId: ana.id, porId: gestor.id, cobrado: "" };
+    await registrarValoresHora(db, { ...base, pago: "80", data: "01/06/2026" });
+    await registrarValoresHora(db, { ...base, pago: "90", data: "01/06/2027" });
+    expect((await registrarValoresHora(db, { ...base, pago: "70", data: "01/01/2026" })).ok).toBe(true);
+    expect((await registrarValoresHora(db, { ...base, pago: "85", data: "01/12/2026" })).ok).toBe(true);
+    const lista = await listarValoresDoProjeto(db, { projetoId: projeto.id, porId: gestor.id });
+    expect(lista?.map((v) => v.aPartirDe)).toEqual(["2026-01-01", "2026-06-01", "2026-12-01", "2027-06-01"]);
+  });
+
+  it("a mesma data em tipo diferente, outra pessoa ou outro projeto não conflita (AC-19.2)", async () => {
+    const { db, gestor, ana, caio, projeto, interno } = await cenario();
+    await alocarPessoa(db, { projetoId: projeto.id, pessoaId: caio.id, porId: gestor.id, agora: AGORA });
+    const base = { porId: gestor.id, data: "01/02/2027" };
+    await registrarValoresHora(db, { ...base, projetoId: projeto.id, pessoaId: ana.id, pago: "80", cobrado: "" });
+    const cobrado = await registrarValoresHora(db, {
+      ...base,
+      projetoId: projeto.id,
+      pessoaId: ana.id,
+      pago: "",
+      cobrado: "150",
+    });
+    expect(cobrado.ok).toBe(true);
+    const outraPessoa = await registrarValoresHora(db, {
+      ...base,
+      projetoId: projeto.id,
+      pessoaId: caio.id,
+      pago: "80",
+      cobrado: "",
+    });
+    expect(outraPessoa.ok).toBe(true);
+    const outroProjeto = await registrarValoresHora(db, {
+      ...base,
+      projetoId: interno.id,
+      pessoaId: ana.id,
+      pago: "80",
+      cobrado: "",
+    });
+    expect(outroProjeto.ok).toBe(true);
+  });
+
   it("o valor sobrevive a remover e realocar a pessoa", async () => {
     const { db, gestor, ana, projeto } = await cenario();
     await registrarValoresHora(db, {
