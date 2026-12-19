@@ -1,6 +1,7 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
+import type { ResultadoLancarHoras } from "@/app/(app)/horas/actions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -8,48 +9,46 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import type { Apontamento, ProjetoParaApontar } from "@/lib/types/apontamento";
-import { type ErrosDoApontamento, validarApontamento } from "./apontar";
+import type { ProjetoParaApontar } from "@/lib/types/apontamento";
 
-// O formulário de um apontamento (#20). Só oferece os projetos ativos em que a pessoa está alocada. Na simulação,
-// salvar devolve o apontamento para a tela, em memória; o /fsf:dev troca por uma server action.
+// O formulário de um apontamento (#20). Só oferece os projetos ativos em que a pessoa está alocada. A validação é
+// do servidor: o resultado da action traz um texto por campo, e o que foi digitado fica quando ela falha.
 export function FormApontamento({
   projetos,
-  pessoaId,
   dataInicial,
-  aoSalvar,
+  resultado,
+  executar,
+  enviando,
 }: {
   projetos: ProjetoParaApontar[];
-  pessoaId: string;
   // dd/mm/aaaa: o dia de hoje.
   dataInicial: string;
-  aoSalvar: (apontamento: Omit<Apontamento, "id">) => void;
+  resultado: ResultadoLancarHoras | null;
+  executar: (formData: FormData) => void;
+  enviando: boolean;
 }) {
   const [projetoId, setProjetoId] = useState<string | null>(projetos.length === 1 ? projetos[0].id : null);
   const [data, setData] = useState(dataInicial);
   const [duracao, setDuracao] = useState("");
   const [descricao, setDescricao] = useState("");
   const [naoFaturavel, setNaoFaturavel] = useState(false);
-  const [erros, setErros] = useState<ErrosDoApontamento>({});
+  const [resultadoVisto, setResultadoVisto] = useState<ResultadoLancarHoras | null>(null);
 
+  // No sucesso, limpa duração, descrição e a caixa. Projeto e data ficam: é comum lançar mais de uma coisa no dia.
+  if (resultado !== resultadoVisto) {
+    setResultadoVisto(resultado);
+    if (resultado?.ok) {
+      setDuracao("");
+      setDescricao("");
+      setNaoFaturavel(false);
+    }
+  }
+
+  const erros = resultado && !resultado.ok ? resultado.campos : {};
+  const erroGeral = resultado && !resultado.ok && Object.keys(resultado.campos).length === 0 ? resultado.erro : null;
   const projeto = projetos.find((p) => p.id === projetoId) ?? null;
   const interno = projeto !== null && projeto.clienteNome === null;
   const itens = projetos.map((p) => ({ value: p.id, label: `${p.nome} · ${p.clienteNome ?? "Interno"}` }));
-
-  function salvar(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    const r = validarApontamento({ projetoId, data, duracao, descricao, naoFaturavel }, projetos, pessoaId);
-    if (!r.ok) {
-      setErros(r.erros);
-      return;
-    }
-    setErros({});
-    aoSalvar(r.apontamento);
-    // Projeto e data ficam: é comum lançar mais de uma coisa no mesmo dia.
-    setDuracao("");
-    setDescricao("");
-    setNaoFaturavel(false);
-  }
 
   return (
     <Card>
@@ -58,9 +57,10 @@ export function FormApontamento({
         <CardDescription>Uma entrada por atividade. Ela entra no fechamento do mês.</CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={salvar} noValidate aria-label="Lançar horas" className="flex flex-col gap-4">
+        <form action={executar} aria-label="Lançar horas" className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
             <Label htmlFor="apontar-projeto">Projeto</Label>
+            <input type="hidden" name="projetoId" value={projetoId ?? ""} />
             <Select items={itens} value={projetoId} onValueChange={(valor) => setProjetoId(valor as string | null)}>
               <SelectTrigger
                 id="apontar-projeto"
@@ -86,6 +86,7 @@ export function FormApontamento({
               <Label htmlFor="apontar-data">Data</Label>
               <Input
                 id="apontar-data"
+                name="data"
                 inputMode="numeric"
                 autoComplete="off"
                 placeholder="dd/mm/aaaa"
@@ -101,6 +102,7 @@ export function FormApontamento({
               <Label htmlFor="apontar-duracao">Duração</Label>
               <Input
                 id="apontar-duracao"
+                name="duracao"
                 autoComplete="off"
                 placeholder="2h30"
                 className="font-mono tabular-nums"
@@ -117,6 +119,7 @@ export function FormApontamento({
             <Label htmlFor="apontar-descricao">O que você fez</Label>
             <Textarea
               id="apontar-descricao"
+              name="descricao"
               rows={3}
               placeholder="Reunião de kickoff com o cliente"
               value={descricao}
@@ -135,6 +138,8 @@ export function FormApontamento({
             // O rótulo envolve a caixa: clicar no texto marca, e o leitor de tela lê o nome junto.
             <Label className="items-start font-normal leading-normal">
               <Checkbox
+                name="naoFaturavel"
+                value="on"
                 checked={naoFaturavel}
                 onCheckedChange={(marcado) => setNaoFaturavel(marcado === true)}
                 aria-describedby="apontar-nao-faturavel-ajuda"
@@ -149,7 +154,8 @@ export function FormApontamento({
             </Label>
           )}
 
-          <Button type="submit" className="self-start">
+          <MensagemDoCampo id="apontar-erro-geral" texto={erroGeral ?? undefined} />
+          <Button type="submit" disabled={enviando} className="self-start">
             Lançar horas
           </Button>
         </form>

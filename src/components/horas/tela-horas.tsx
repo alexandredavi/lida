@@ -1,43 +1,46 @@
 "use client";
 
-import { useState } from "react";
+import { useActionState, useState } from "react";
+import { lancarHoras, type ResultadoLancarHoras } from "@/app/(app)/horas/actions";
 import { EstadoVazio } from "@/components/estados/estado-vazio";
+import { agruparPorDia } from "@/lib/domain/apontamentos";
 import { dataDoIso } from "@/lib/formato";
-import type { Apontamento, ProjetoParaApontar } from "@/lib/types/apontamento";
-import { agruparPorDia, duracaoCurta } from "./apontar";
+import type { ApontamentoNaLista, ProjetoParaApontar } from "@/lib/types/apontamento";
 import { FormApontamento } from "./form-apontamento";
 import { ListaDeApontamentos } from "./lista-de-apontamentos";
+import { lancarSimulado } from "./simulacao";
 
-// Apontar horas (#20): o formulário de lançamento e as horas já lançadas, por dia. Só existe na simulação
-// (?estado=) até o /fsf:dev: lançar é em memória e não toca o banco.
+type Acao = (anterior: ResultadoLancarHoras | null, formData: FormData) => Promise<ResultadoLancarHoras>;
+
+// Apontar horas (#20): o formulário de lançamento e as horas já lançadas, por dia. `simulado` (só com ?estado= fora
+// da produção): lançar é em memória e não toca o banco; fora dele, a action grava e a página relê a lista.
 export function TelaHoras({
   pessoaId,
   projetos,
   apontamentos: iniciais,
   hoje,
+  simulado = false,
 }: {
   pessoaId: string;
   // Só os projetos ativos em que a pessoa está alocada.
   projetos: ProjetoParaApontar[];
-  apontamentos: Apontamento[];
+  apontamentos: ApontamentoNaLista[];
   // aaaa-mm-dd: o dia que o formulário sugere.
   hoje: string;
+  simulado?: boolean;
 }) {
-  const [apontamentos, setApontamentos] = useState(iniciais);
-  const [aviso, setAviso] = useState("");
-  const [destaque, setDestaque] = useState<string | null>(null);
+  const [simulados, setSimulados] = useState(iniciais);
 
-  function lancar(novo: Omit<Apontamento, "id">) {
-    const id = `a-simulado-${apontamentos.length + 1}`;
-    setApontamentos([{ ...novo, id }, ...apontamentos]);
-    setDestaque(id);
-    const projeto = projetos.find((p) => p.id === novo.projetoId);
-    setAviso(
-      `${duracaoCurta(novo.minutos)} lançadas em ${projeto?.nome ?? "projeto"}, ${dataDoIso(novo.data)}${
-        novo.faturavel || !projeto?.clienteNome ? "" : ", como não faturável"
-      }.`,
-    );
-  }
+  const simular: Acao = async (_anterior, formData) => {
+    const { resultado, novo } = lancarSimulado(formData, projetos, pessoaId, simulados.length);
+    if (novo) setSimulados([novo, ...simulados]);
+    return resultado;
+  };
+  const [resultado, executar, enviando] = useActionState(simulado ? simular : lancarHoras, null);
+
+  const apontamentos = simulado ? simulados : iniciais;
+  const destaque = resultado?.ok ? resultado.apontamento.id : null;
+  const aviso = resultado?.ok ? resultado.aviso : "";
 
   return (
     <div className="flex flex-col gap-8">
@@ -61,7 +64,13 @@ export function TelaHoras({
         <div className="grid gap-8 lg:grid-cols-5">
           {/* No desktop, o formulário acompanha a rolagem da lista: lançar é a ação principal da tela. */}
           <div className="flex flex-col gap-3 self-start lg:sticky lg:top-6 lg:col-span-2">
-            <FormApontamento projetos={projetos} pessoaId={pessoaId} dataInicial={dataDoIso(hoje)} aoSalvar={lancar} />
+            <FormApontamento
+              projetos={projetos}
+              dataInicial={dataDoIso(hoje)}
+              resultado={resultado}
+              executar={executar}
+              enviando={enviando}
+            />
             <p role="status" className="text-sm empty:hidden">
               {aviso}
             </p>
@@ -75,7 +84,7 @@ export function TelaHoras({
                 Nenhuma hora lançada ainda. O que você lançar aparece aqui, separado por dia.
               </p>
             ) : (
-              <ListaDeApontamentos dias={agruparPorDia(apontamentos)} projetos={projetos} destaque={destaque} />
+              <ListaDeApontamentos dias={agruparPorDia(apontamentos)} destaque={destaque} />
             )}
           </section>
         </div>
