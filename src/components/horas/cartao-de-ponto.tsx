@@ -1,111 +1,83 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useActionState, useState } from "react";
+import type { ResultadoIniciarTimer, ResultadoPararTimer } from "@/app/(app)/horas/actions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { relogio, valorAteAgora } from "@/lib/domain/timer";
 import { reais } from "@/lib/formato";
-import { avisoDoLancamento } from "@/lib/textos-apontamento";
-import type { ApontamentoNaLista } from "@/lib/types/apontamento";
-import type { ProjetoDoTimer } from "@/lib/types/timer";
+import type { Apontamento } from "@/lib/types/apontamento";
+import type { ProjetoDoTimer, TimerRodando } from "@/lib/types/timer";
+import { chaveDaDescricao, useDescricaoGuardada } from "./descricao-guardada";
+import { MensagemDoCampo } from "./mensagem-do-campo";
 import { OutroProjeto } from "./outro-projeto";
 import { SeletorDeProjeto } from "./seletor-de-projeto";
-import { minutosDoTimer, relogio, segundosDesde, valorAteAgora } from "./timer";
-import { useAgoraEmSegundos, useTimerGuardado } from "./timer-simulado";
+import { useSegundosCorrendo } from "./use-segundos-correndo";
+
+export type AcaoIniciarTimer = (anterior: ResultadoIniciarTimer | null, formData: FormData) => Promise<ResultadoIniciarTimer>;
+export type AcaoPararTimer = (anterior: ResultadoPararTimer | null, formData: FormData) => Promise<ResultadoPararTimer>;
+
+type Mensagens = { aviso?: string; erro?: string; projeto?: string; descricao?: string };
 
 // O timer (#21), na forma da assinatura do DS: o cartão de ponto. Parado, pede o projeto e começa em 00:00:00
-// (AC-21.1). Rodando, mostra o tempo grande e quanto ele já rendeu; parar com a descrição gera o apontamento de
-// hoje (AC-21.2). Só um por vez (AC-21.3). O início fica guardado: recarregar não zera (AC-21.4).
-// Na simulação do protótipo, o timer fica no localStorage (`chave`); a tela real o guarda no banco.
+// (AC-21.1). Rodando, mostra o tempo grande; parar com a descrição gera o apontamento de hoje (AC-21.2). Só um por
+// vez (AC-21.3). O início fica no servidor: recarregar não zera (AC-21.4). As ações chegam por prop: as server
+// actions na tela real, as da simulação em memória com ?estado=.
 export function CartaoDePonto({
   projetos,
-  chave,
-  semente,
-  hoje,
-  pessoaId,
+  timer,
+  iniciar,
+  parar,
   aoParar,
 }: {
+  // Os projetos onde o timer pode começar.
   projetos: ProjetoDoTimer[];
-  chave: string;
-  // ?estado=rodando: o timer que já corre quando a página abre pela primeira vez.
-  semente: { projetoId: string; segundosRodando: number; descricao: string } | null;
-  // aaaa-mm-dd: o dia do apontamento gerado.
-  hoje: string;
-  pessoaId: string;
-  aoParar: (apontamento: ApontamentoNaLista) => void;
+  // O timer que corre (lido no servidor), ou null.
+  timer: TimerRodando | null;
+  iniciar: AcaoIniciarTimer;
+  parar: AcaoPararTimer;
+  // O apontamento gerado ao parar (null quando nada foi lançado), para a lista o destacar.
+  aoParar: (apontamento: Apontamento | null) => void;
 }) {
-  const { guardado, semNada, guardar } = useTimerGuardado(chave);
-  const agora = useAgoraEmSegundos();
+  const segundos = useSegundosCorrendo(timer);
   const [projetoId, setProjetoId] = useState<string | null>(projetos.length === 1 ? projetos[0].id : null);
-  const [erroDoProjeto, setErroDoProjeto] = useState<string | undefined>();
-  const [erroDaDescricao, setErroDaDescricao] = useState<string | undefined>();
-  const [aviso, setAviso] = useState("");
+  const [mensagens, setMensagens] = useState<Mensagens>({});
+  const chave = timer ? chaveDaDescricao(timer.iniciadoEm) : "lida-timer-descricao:parado";
+  const [descricao, guardarDescricao, esquecerDescricao] = useDescricaoGuardada(chave);
 
-  // Primeira abertura de ?estado=rodando: o timer já corria antes de a página abrir.
-  useEffect(() => {
-    if (!semNada || !semente) return;
-    const inicio = new Date(Date.now() - semente.segundosRodando * 1000).toISOString();
-    guardar({ projetoId: semente.projetoId, iniciadoEm: inicio, descricao: semente.descricao });
-  }, [semNada, semente, guardar]);
-
-  const rodando = guardado ? (projetos.find((p) => p.id === guardado.projetoId) ?? null) : null;
-  const segundos = guardado && agora !== null ? segundosDesde(guardado.iniciadoEm, agora) : 0;
-
-  function iniciar() {
-    if (!projetoId) {
-      setErroDoProjeto("Escolha o projeto.");
-      return;
+  const [, executarIniciar, iniciando] = useActionState<ResultadoIniciarTimer | null, FormData>(async (anterior, formData) => {
+    setMensagens({});
+    const resultado = await iniciar(anterior, formData);
+    if (!resultado.ok) {
+      setMensagens(resultado.campos.projeto ? { projeto: resultado.campos.projeto } : { erro: resultado.erro });
     }
-    setErroDoProjeto(undefined);
-    setAviso("");
-    guardar({ projetoId, iniciadoEm: new Date().toISOString(), descricao: "" });
-  }
+    return resultado;
+  }, null);
 
-  function parar() {
-    if (!guardado || !rodando) return;
-    const descricao = guardado.descricao.trim();
-    if (!descricao) {
-      setErroDaDescricao("Escreva o que você fez. O timer continua contando.");
-      return;
+  const [, executarParar, parando] = useActionState<ResultadoPararTimer | null, FormData>(async (anterior, formData) => {
+    const resultado = await parar(anterior, formData);
+    if (resultado.ok) {
+      esquecerDescricao();
+      setMensagens({ aviso: resultado.aviso });
+      aoParar(resultado.apontamento);
+    } else {
+      setMensagens(resultado.campos.descricao ? { descricao: resultado.campos.descricao } : { erro: resultado.erro });
     }
-    setErroDaDescricao(undefined);
-    const minutos = minutosDoTimer(segundos);
-    guardar(null);
-    if (minutos === 0) {
-      setAviso(`Timer parado em ${relogio(segundos)}. Menos de um minuto não vira apontamento: nada foi lançado.`);
-      return;
-    }
-    const novo: ApontamentoNaLista = {
-      id: `t-simulado-${guardado.iniciadoEm}`,
-      pessoaId,
-      projetoId: rodando.id,
-      data: hoje,
-      minutos,
-      descricao,
-      faturavel: rodando.clienteNome !== null,
-      projetoNome: rodando.nome,
-      clienteNome: rodando.clienteNome,
-    };
-    aoParar(novo);
-    setAviso(
-      `Timer parado em ${relogio(segundos)}. ${avisoDoLancamento({
-        minutos,
-        projetoNome: rodando.nome,
-        data: hoje,
-        marcadoNaoFaturavel: false,
-      })}`,
-    );
-  }
+    return resultado;
+  }, null);
+
+  const valorHora = timer ? (projetos.find((p) => p.id === timer.projetoId)?.valorHoraCentavos ?? null) : null;
 
   return (
     <Card aria-label="Timer">
       <CardHeader>
-        {rodando ? (
+        {timer ? (
           <>
-            <CardDescription>Rodando · {rodando.clienteNome ?? "Interno"}</CardDescription>
-            <CardTitle className="text-lg font-semibold">{rodando.nome}</CardTitle>
+            <CardDescription>Rodando · {timer.clienteNome ?? "Interno"}</CardDescription>
+            <CardTitle className="text-lg font-semibold">{timer.projetoNome}</CardTitle>
           </>
         ) : (
           <>
@@ -120,46 +92,46 @@ export function CartaoDePonto({
             role="timer"
             aria-label="Tempo do timer"
             className={`font-mono text-6xl font-semibold tracking-tight tabular-nums sm:text-7xl ${
-              rodando ? "" : "text-muted-foreground"
+              timer ? "" : "text-muted-foreground"
             }`}
           >
-            {relogio(segundos)}
+            {relogio(timer ? segundos : 0)}
           </p>
-          {rodando && rodando.valorHoraCentavos !== null && (
+          {timer && valorHora !== null && (
             <p className="text-xl text-muted-foreground">
-              <span className="font-mono tabular-nums">{reais(valorAteAgora(segundos, rodando.valorHoraCentavos))}</span>{" "}
-              até agora
+              <span className="font-mono tabular-nums">{reais(valorAteAgora(segundos, valorHora))}</span> até agora
             </p>
           )}
         </div>
 
-        {guardado === undefined ? null : rodando && guardado ? (
+        {timer ? (
           <>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="timer-descricao">O que você está fazendo</Label>
-              <Input
-                id="timer-descricao"
-                autoComplete="off"
-                placeholder="Ajuste no layout da vitrine"
-                value={guardado.descricao}
-                aria-invalid={erroDaDescricao ? true : undefined}
-                aria-describedby={erroDaDescricao ? "timer-descricao-erro" : undefined}
-                onChange={(e) => guardar({ ...guardado, descricao: e.target.value })}
-              />
-              {erroDaDescricao && (
-                <p id="timer-descricao-erro" role="alert" className="text-sm text-destructive">
-                  {erroDaDescricao}
-                </p>
-              )}
-            </div>
-            <Button type="button" size="lg" className="self-start" onClick={parar}>
-              Parar timer
-            </Button>
+            <form action={executarParar} className="flex flex-col gap-6">
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="timer-descricao">O que você está fazendo</Label>
+                <Input
+                  id="timer-descricao"
+                  name="descricao"
+                  autoComplete="off"
+                  placeholder="Ajuste no layout da vitrine"
+                  value={descricao}
+                  aria-invalid={mensagens.descricao ? true : undefined}
+                  aria-describedby={mensagens.descricao ? "timer-descricao-erro" : undefined}
+                  onChange={(e) => guardarDescricao(e.target.value)}
+                />
+                <MensagemDoCampo id="timer-descricao-erro" texto={mensagens.descricao} />
+              </div>
+              <MensagemDoCampo id="timer-erro" texto={mensagens.erro} />
+              <Button type="submit" size="lg" className="self-start" disabled={parando}>
+                Parar timer
+              </Button>
+            </form>
             <Separator />
-            <OutroProjeto projetos={projetos.filter((p) => p.id !== rodando.id)} rodandoEm={rodando.nome} />
+            <OutroProjeto projetos={projetos.filter((p) => p.id !== timer.projetoId)} iniciar={iniciar} />
           </>
         ) : (
-          <>
+          <form action={executarIniciar} className="flex flex-col gap-6">
+            <input type="hidden" name="projetoId" value={projetoId ?? ""} />
             <SeletorDeProjeto
               id="timer-projeto"
               rotulo="Projeto"
@@ -167,18 +139,19 @@ export function CartaoDePonto({
               valor={projetoId}
               aoEscolher={(id) => {
                 setProjetoId(id);
-                setErroDoProjeto(undefined);
+                setMensagens((m) => ({ ...m, projeto: undefined }));
               }}
-              erro={erroDoProjeto}
+              erro={mensagens.projeto}
             />
-            <Button type="button" size="lg" className="self-start" onClick={iniciar}>
+            <MensagemDoCampo id="timer-erro" texto={mensagens.erro} />
+            <Button type="submit" size="lg" className="self-start" disabled={iniciando || projetos.length === 0}>
               Iniciar timer
             </Button>
-          </>
+          </form>
         )}
 
         <p role="status" className="text-sm empty:hidden">
-          {aviso}
+          {timer ? "" : (mensagens.aviso ?? "")}
         </p>
       </CardContent>
     </Card>

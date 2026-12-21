@@ -46,6 +46,8 @@ async function larissaAlocadaEmHoras(page: Page, browser: import("@playwright/te
   const paginaDela = await contexto.newPage();
   await entrar(paginaDela, PROFISSIONAL_EMAIL, PROFISSIONAL_SENHA);
   await paginaDela.goto("/horas");
+  // #21: a aba Timer abre por padrão; o lançamento manual fica na aba ao lado.
+  await paginaDela.getByRole("tab", { name: "Lançar à mão" }).click();
   await expect(paginaDela.getByRole("form", { name: "Lançar horas" })).toBeVisible();
   return { contexto, paginaDela };
 }

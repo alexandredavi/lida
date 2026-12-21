@@ -7,6 +7,7 @@ import { TelaHoras } from "@/components/horas/tela-horas";
 import { CARREGANDO_AS_HORAS, ERRO_DAS_HORAS } from "@/components/horas/textos";
 import { getDb } from "@/db";
 import { listarApontamentos, listarProjetosParaApontar } from "@/lib/domain/apontamentos";
+import { obterTimerRodando } from "@/lib/domain/timer";
 import { hojeIso } from "@/lib/formato";
 import { ALOCACOES_SIMULADAS } from "@/lib/mocks/alocacoes";
 import { APONTAMENTOS_SIMULADOS } from "@/lib/mocks/apontamentos";
@@ -16,6 +17,7 @@ import { TIMER_SIMULADO } from "@/lib/mocks/timer";
 import { PROFISSIONAL_DO_PROTOTIPO, prototipoSemLoginPermitido } from "@/lib/prototipo";
 import { obterPessoaAtual } from "@/lib/sessao";
 import type { ApontamentoNaLista, ProjetoParaApontar } from "@/lib/types/apontamento";
+import type { TimerRodando } from "@/lib/types/timer";
 
 export const metadata: Metadata = { title: "Horas · Lida" };
 
@@ -45,21 +47,15 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/horas">, "searchParam
     // vazio (AC-20.4): a pessoa não está em nenhum projeto ativo.
     const vazio = estado === "vazio";
     const projetos = vazio ? [] : projetosSimulados(pessoaId);
-    const hoje = hojeIso();
     return (
       <TelaHoras
         key={estado}
         pessoaId={pessoaId}
         projetos={projetos}
         apontamentos={vazio ? [] : apontamentosSimulados(pessoaId)}
-        hoje={hoje}
+        hoje={hojeIso()}
         simulado
-        timer={{
-          // Sem o valor que o tempo rendeu: a profissional não vê o próprio valor até a #26 (decisão da #18).
-          projetos: projetos.map((p) => ({ ...p, valorHoraCentavos: null })),
-          chave: `lida-prototipo-timer:${estado}`,
-          semente: estado === "rodando" ? TIMER_SIMULADO : null,
-        }}
+        timer={estado === "rodando" ? timerSimulado(projetos) : null}
       />
     );
   }
@@ -67,11 +63,28 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/horas">, "searchParam
   const pessoa = await obterPessoaAtual();
   if (!pessoa) throw new Error("Sessão ausente: o layout deveria ter redirecionado para /entrar.");
   const db = await getDb();
-  const [projetos, apontamentos] = await Promise.all([
+  const agora = new Date();
+  const [projetos, apontamentos, timer] = await Promise.all([
     listarProjetosParaApontar(db, pessoa.id),
     listarApontamentos(db, pessoa.id),
+    obterTimerRodando(db, pessoa.id, agora),
   ]);
-  return <TelaHoras pessoaId={pessoa.id} projetos={projetos} apontamentos={apontamentos} hoje={hojeIso()} />;
+  return (
+    <TelaHoras pessoaId={pessoa.id} projetos={projetos} apontamentos={apontamentos} hoje={hojeIso(agora)} timer={timer} />
+  );
+}
+
+// ?estado=rodando: o timer da simulação já corre no Portal de pedidos quando a página abre.
+function timerSimulado(projetos: ProjetoParaApontar[]): TimerRodando | null {
+  const projeto = projetos.find((p) => p.id === TIMER_SIMULADO.projetoId);
+  if (!projeto) return null;
+  return {
+    projetoId: projeto.id,
+    projetoNome: projeto.nome,
+    clienteNome: projeto.clienteNome,
+    iniciadoEm: new Date(Date.now() - TIMER_SIMULADO.segundosRodando * 1000).toISOString(),
+    segundos: TIMER_SIMULADO.segundosRodando,
+  };
 }
 
 // Só os projetos ativos (sem arquivamento) em que a pessoa está alocada, em ordem de nome.

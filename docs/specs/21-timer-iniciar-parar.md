@@ -2,7 +2,7 @@
 issue: 21
 epic: 7
 slug: timer-iniciar-parar
-status: spec
+status: dev
 ---
 
 # #21 — Iniciar e parar o timer
@@ -230,3 +230,12 @@ Também em unidade (regras sem AC próprio): `obterTimerRodando` nunca devolve o
 - **Componentes:** nenhum novo em `estados/` nem `comum/`. `CartaoDePonto`, `OutroProjeto` e `SeletorDeProjeto` ficam em `src/components/horas/` (só a área de horas tem timer). A `ListaDeApontamentos` continua na área: o timer a usa pela mesma `TelaHoras`, sem segunda área.
 - **Padrões novos em `docs/arquitetura.md`:** "Um por pessoa pela chave primária", "Relógio que corre na tela" e "Tempo do servidor no teste de aceite". Nenhum padrão existente muda, e nenhuma tela antiga é tocada além da `/horas`.
 - Textos do timer em `src/lib/textos-timer.ts` (padrão "Lançamento pela pessoa da sessão": o domínio só devolve códigos).
+
+### Notas de implementação
+
+- **`fecharTimer` ganhou o desfecho `pessoa-inativa`**: a Técnica listava `lancado`, `curto`, `longo`, `nao-alocada` e `projeto-arquivado`, mas o comando também confere `user.ativo` (como o `registrarApontamento` da #20). Sem esse desfecho, uma pessoa desativada com timer rodando cairia em `projeto-arquivado`, com o motivo errado. O aviso é "Timer parado em … Sua conta está inativa: nada foi lançado." Na prática, a sessão de quem foi desativado já não vale, então é um caso de corrida.
+- **Índice `timer_projeto_id_idx`** na tabela nova, para a FK de `projeto_id` (como `alocacao_pessoa_id_idx`).
+- **`pararTimer` com `validacao`**: o `erro` é o mesmo texto do campo (`campos.descricao`), porque a tela só mostra o do campo.
+- **Simulação**: `iniciarSimulado` e `pararSimulado` ficam em `src/components/horas/simulacao.ts`, ao lado do `lancarSimulado` da #20, com as regras puras do domínio e os textos de `src/lib/textos-timer.ts`. O `TIMER_SIMULADO` perdeu a `descricao` (ela não é mais parte do timer).
+- **Componentes da área**: a descrição guardada no navegador ficou em `src/components/horas/descricao-guardada.ts` (o `useSyncExternalStore` do localStorage, com `try/catch`), e o `MensagemDoCampo`, que o `FormApontamento` e o cartão repetiam, virou `src/components/horas/mensagem-do-campo.tsx` (regra 2 de Componentes).
+- **Timer num projeto que saiu da lista e nenhum projeto ativo**: a tela mostra só o cartão, sem as abas (não há onde lançar à mão).

@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { ProjetoParaApontar } from "@/lib/types/apontamento";
+import { MensagemDoCampo } from "./mensagem-do-campo";
 
 // O formulário de um apontamento (#20). Só oferece os projetos ativos em que a pessoa está alocada. A validação é
 // do servidor: o resultado da action traz um texto por campo, e o que foi digitado fica quando ela falha.
@@ -161,14 +162,5 @@ export function FormApontamento({
         </form>
       </CardContent>
     </Card>
-  );
-}
-
-function MensagemDoCampo({ id, texto }: { id: string; texto: string | undefined }) {
-  if (!texto) return null;
-  return (
-    <p id={id} role="alert" className="text-sm text-destructive">
-      {texto}
-    </p>
   );
 }

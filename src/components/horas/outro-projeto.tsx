@@ -1,40 +1,42 @@
 "use client";
 
-import { useState } from "react";
+import { useActionState, useState } from "react";
+import type { ResultadoIniciarTimer } from "@/app/(app)/horas/actions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { ProjetoParaApontar } from "@/lib/types/apontamento";
+import type { AcaoIniciarTimer } from "./cartao-de-ponto";
+import { MensagemDoCampo } from "./mensagem-do-campo";
 import { SeletorDeProjeto } from "./seletor-de-projeto";
 
-// Com o timer rodando, tentar começar em outro projeto (AC-21.3): só um timer por vez. O pedido é recusado com o
-// aviso, e o timer que já corre não muda.
+// Com o timer rodando, tentar começar em outro projeto (AC-21.3): só um timer por vez. Quem recusa é o servidor
+// (ou a simulação), e o timer que já corre não muda.
 export function OutroProjeto({
   projetos,
-  rodandoEm,
+  iniciar,
 }: {
   // Os outros projetos da pessoa (sem o do timer que corre).
   projetos: ProjetoParaApontar[];
-  // O nome do projeto do timer que corre.
-  rodandoEm: string;
+  iniciar: AcaoIniciarTimer;
 }) {
   const [projetoId, setProjetoId] = useState<string | null>(null);
-  const [tentou, setTentou] = useState(false);
-  const [erro, setErro] = useState<string | undefined>();
+  const [visto, setVisto] = useState(true);
+  const [resultado, executar, iniciando] = useActionState<ResultadoIniciarTimer | null, FormData>(
+    async (anterior, formData) => {
+      const r = await iniciar(anterior, formData);
+      setVisto(false);
+      return r;
+    },
+    null,
+  );
 
   if (projetos.length === 0) return null;
 
-  function iniciar() {
-    if (!projetoId) {
-      setErro("Escolha o projeto.");
-      setTentou(false);
-      return;
-    }
-    setErro(undefined);
-    setTentou(true);
-  }
+  const recusa = resultado && !resultado.ok && !visto ? resultado : null;
 
   return (
-    <div className="flex flex-col gap-3">
+    <form action={executar} className="flex flex-col gap-3">
+      <input type="hidden" name="projetoId" value={projetoId ?? ""} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
         <div className="flex-1">
           <SeletorDeProjeto
@@ -44,22 +46,23 @@ export function OutroProjeto({
             valor={projetoId}
             aoEscolher={(id) => {
               setProjetoId(id);
-              setTentou(false);
-              setErro(undefined);
+              setVisto(true);
             }}
-            erro={erro}
+            erro={recusa?.campos.projeto}
           />
         </div>
-        <Button type="button" variant="outline" className="sm:mt-6" onClick={iniciar}>
+        <Button type="submit" variant="outline" className="sm:mt-6" disabled={iniciando}>
           Iniciar
         </Button>
       </div>
-      {tentou && (
+      {recusa && !recusa.campos.projeto && recusa.detalhe ? (
         <Alert>
-          <AlertTitle>Já há um timer rodando em {rodandoEm}</AlertTitle>
-          <AlertDescription>Pare esse timer antes de iniciar outro. Ele continua contando.</AlertDescription>
+          <AlertTitle>{recusa.erro}</AlertTitle>
+          <AlertDescription>{recusa.detalhe}</AlertDescription>
         </Alert>
+      ) : (
+        <MensagemDoCampo id="timer-outro-projeto-aviso" texto={recusa && !recusa.campos.projeto ? recusa.erro : undefined} />
       )}
-    </div>
+    </form>
   );
 }
