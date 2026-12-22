@@ -202,6 +202,23 @@ export const apontamento = pgTable(
   ],
 );
 
+// #21 — Timer: o tempo que corre enquanto a pessoa trabalha num projeto. A PK é a própria pessoa: só um timer
+// rodando por vez, mesmo com duas abas. O início vem do `agora` do servidor (UTC). Parar apaga a linha e grava o
+// apontamento num único comando. Sem FK para `alocacao` (como `apontamento`).
+export const timer = pgTable(
+  "timer",
+  {
+    pessoaId: text("pessoa_id")
+      .primaryKey()
+      .references(() => user.id),
+    projetoId: text("projeto_id")
+      .notNull()
+      .references(() => projeto.id),
+    iniciadoEm: timestamp("iniciado_em", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("timer_projeto_id_idx").on(t.projetoId)],
+);
+
 export const verification = pgTable("verification", {
   id: text("id").primaryKey(),
   identifier: text("identifier").notNull(),

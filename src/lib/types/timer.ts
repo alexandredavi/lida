@@ -5,10 +5,14 @@ import type { ProjetoParaApontar } from "./apontamento";
 export type TimerRodando = {
   // O id do Projeto em que o timer corre.
   projetoId: string;
-  // Quando começou (ISO 8601, UTC). O tempo mostrado é sempre "agora − início": recarregar não zera.
+  projetoNome: string;
+  // null: projeto interno.
+  clienteNome: string | null;
+  // Quando começou (ISO 8601, UTC), medido no servidor.
   iniciadoEm: string;
-  // O que a pessoa está fazendo; vira a descrição do apontamento ao parar.
-  descricao: string;
+  // Segundos desde o início, medidos no servidor na hora da leitura. A tela soma o tempo desde que montou, sem
+  // depender do relógio do computador da pessoa. A descrição não é guardada no banco: só chega ao parar.
+  segundos: number;
 };
 
 // Um projeto onde o timer pode correr: os mesmos do lançamento manual, com o valor pago vigente hoje para a

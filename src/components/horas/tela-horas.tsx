@@ -1,37 +1,30 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { lancarHoras, type ResultadoLancarHoras } from "@/app/(app)/horas/actions";
+import { iniciarTimer, lancarHoras, pararTimer, type ResultadoLancarHoras } from "@/app/(app)/horas/actions";
 import { EstadoVazio } from "@/components/estados/estado-vazio";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { agruparPorDia } from "@/lib/domain/apontamentos";
 import { dataDoIso } from "@/lib/formato";
 import type { ApontamentoNaLista, ProjetoParaApontar } from "@/lib/types/apontamento";
-import type { ProjetoDoTimer } from "@/lib/types/timer";
-import { CartaoDePonto } from "./cartao-de-ponto";
+import type { TimerRodando } from "@/lib/types/timer";
+import { type AcaoIniciarTimer, type AcaoPararTimer, CartaoDePonto } from "./cartao-de-ponto";
 import { FormApontamento } from "./form-apontamento";
 import { ListaDeApontamentos } from "./lista-de-apontamentos";
-import { lancarSimulado } from "./simulacao";
-
-// O timer da simulação (#21): os projetos com o valor pago vigente, a chave do localStorage e, em ?estado=rodando,
-// o timer que já corre quando a página abre.
-export type SimulacaoDoTimer = {
-  projetos: ProjetoDoTimer[];
-  chave: string;
-  semente: { projetoId: string; segundosRodando: number; descricao: string } | null;
-};
+import { iniciarSimulado, lancarSimulado, pararSimulado } from "./simulacao";
 
 type Acao = (anterior: ResultadoLancarHoras | null, formData: FormData) => Promise<ResultadoLancarHoras>;
 
-// Apontar horas (#20): o formulário de lançamento e as horas já lançadas, por dia. `simulado` (só com ?estado= fora
-// da produção): lançar é em memória e não toca o banco; fora dele, a action grava e a página relê a lista.
+// Apontar horas (#20) e o timer (#21): o timer e o lançamento manual em duas abas, e as horas já lançadas, por dia.
+// `simulado` (só com ?estado= fora da produção): lançar, iniciar e parar são em memória e não tocam o banco; fora
+// dele, as actions gravam e a página relê a lista e o timer.
 export function TelaHoras({
   pessoaId,
   projetos,
   apontamentos: iniciais,
   hoje,
+  timer: timerDoServidor,
   simulado = false,
-  timer,
 }: {
   pessoaId: string;
   // Só os projetos ativos em que a pessoa está alocada.
@@ -39,12 +32,14 @@ export function TelaHoras({
   apontamentos: ApontamentoNaLista[];
   // aaaa-mm-dd: o dia que o formulário sugere.
   hoje: string;
+  // O timer que corre, lido no servidor (ou o da simulação em ?estado=rodando).
+  timer: TimerRodando | null;
   simulado?: boolean;
-  // Protótipo da #21 (só na simulação): o timer, numa aba ao lado do lançamento manual.
-  timer?: SimulacaoDoTimer;
 }) {
   const [simulados, setSimulados] = useState(iniciais);
-  const [doTimer, setDoTimer] = useState<string | null>(null);
+  const [timerSimulado, setTimerSimulado] = useState(timerDoServidor);
+  // O último a escrever foi o timer: o id que ele lançou (null quando parou sem lançar) e o aviso do desfecho.
+  const [doTimer, setDoTimer] = useState<{ id: string | null; aviso: string } | null>(null);
 
   const simular: Acao = async (_anterior, formData) => {
     const { resultado, novo } = lancarSimulado(formData, projetos, pessoaId, simulados.length);
@@ -53,9 +48,24 @@ export function TelaHoras({
   };
   const [resultado, executar, enviando] = useActionState(simulado ? simular : lancarHoras, null);
 
+  const iniciarNaSimulacao: AcaoIniciarTimer = async (_anterior, formData) => {
+    const r = iniciarSimulado(formData, projetos, timerSimulado, new Date());
+    if (r.timer) setTimerSimulado(r.timer);
+    return r.resultado;
+  };
+  const pararNaSimulacao: AcaoPararTimer = async (_anterior, formData) => {
+    const r = pararSimulado(formData, timerSimulado, pessoaId, hoje, new Date());
+    if (r.parou) setTimerSimulado(null);
+    const novo = r.novo;
+    if (novo) setSimulados((lista) => [novo, ...lista]);
+    return r.resultado;
+  };
+
+  const timer = simulado ? timerSimulado : timerDoServidor;
   const apontamentos = simulado ? simulados : iniciais;
-  const destaque = doTimer ?? (resultado?.ok ? resultado.apontamento.id : null);
-  const aviso = resultado?.ok ? resultado.aviso : "";
+  // Depois de parar o timer, o destaque é o apontamento que ele gerou, e o aviso é o do cartão.
+  const destaque = doTimer ? doTimer.id : resultado?.ok ? resultado.apontamento.id : null;
+  const aviso = !doTimer && resultado?.ok ? resultado.aviso : "";
 
   const formulario = (
     <FormApontamento
@@ -70,6 +80,17 @@ export function TelaHoras({
     />
   );
 
+  const cartao = (
+    <CartaoDePonto
+      // Sem o valor que o tempo rendeu: a profissional não vê o próprio valor até a #26 (decisão da #18).
+      projetos={projetos.map((p) => ({ ...p, valorHoraCentavos: null }))}
+      timer={timer}
+      iniciar={simulado ? iniciarNaSimulacao : iniciarTimer}
+      parar={simulado ? pararNaSimulacao : pararTimer}
+      aoParar={(novo, avisoDoTimer) => setDoTimer({ id: novo?.id ?? null, aviso: avisoDoTimer })}
+    />
+  );
+
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-1">
@@ -79,9 +100,14 @@ export function TelaHoras({
         </p>
       </div>
 
-      {projetos.length === 0 ? (
+      {projetos.length === 0 && !timer ? (
         // AC-20.4: sem projeto ativo, não há onde lançar.
-        <div className="max-w-2xl">
+        <div className="flex max-w-2xl flex-col gap-3">
+          {/* Parou o timer de um projeto de onde saiu, sem outro ativo: o cartão some, mas o aviso do que aconteceu
+              com as horas fica. */}
+          <p role="status" className="text-sm empty:hidden">
+            {doTimer?.aviso ?? ""}
+          </p>
           <EstadoVazio
             id="sem-projetos"
             titulo="Você ainda não está em nenhum projeto"
@@ -90,32 +116,21 @@ export function TelaHoras({
         </div>
       ) : (
         <div className="grid gap-8 lg:grid-cols-5">
-          {/* No desktop, o formulário acompanha a rolagem da lista: lançar é a ação principal da tela. */}
+          {/* No desktop, o timer e o formulário acompanham a rolagem da lista: apontar é a ação principal da tela. */}
           <div className="flex flex-col gap-3 self-start lg:sticky lg:top-6 lg:col-span-2">
-            {timer ? (
+            {projetos.length === 0 ? (
+              // Timer num projeto que saiu da lista (arquivado ou pessoa removida): só dá para pará-lo.
+              cartao
+            ) : (
               // Uma aba por vez: só uma ação principal (Iniciar ou Parar timer, ou Lançar horas) fica à vista.
               <Tabs defaultValue="timer">
                 <TabsList>
                   <TabsTrigger value="timer">Timer</TabsTrigger>
                   <TabsTrigger value="manual">Lançar à mão</TabsTrigger>
                 </TabsList>
-                <TabsContent value="timer">
-                  <CartaoDePonto
-                    projetos={timer.projetos}
-                    chave={timer.chave}
-                    semente={timer.semente}
-                    hoje={hoje}
-                    pessoaId={pessoaId}
-                    aoParar={(novo) => {
-                      setSimulados((lista) => [novo, ...lista]);
-                      setDoTimer(novo.id);
-                    }}
-                  />
-                </TabsContent>
+                <TabsContent value="timer">{cartao}</TabsContent>
                 <TabsContent value="manual">{formulario}</TabsContent>
               </Tabs>
-            ) : (
-              formulario
             )}
             <p role="status" className="text-sm empty:hidden">
               {aviso}
