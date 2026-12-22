@@ -38,8 +38,8 @@ export function TelaHoras({
 }) {
   const [simulados, setSimulados] = useState(iniciais);
   const [timerSimulado, setTimerSimulado] = useState(timerDoServidor);
-  // O último a escrever foi o timer: o id que ele lançou (null quando parou sem lançar).
-  const [doTimer, setDoTimer] = useState<{ id: string | null } | null>(null);
+  // O último a escrever foi o timer: o id que ele lançou (null quando parou sem lançar) e o aviso do desfecho.
+  const [doTimer, setDoTimer] = useState<{ id: string | null; aviso: string } | null>(null);
 
   const simular: Acao = async (_anterior, formData) => {
     const { resultado, novo } = lancarSimulado(formData, projetos, pessoaId, simulados.length);
@@ -87,7 +87,7 @@ export function TelaHoras({
       timer={timer}
       iniciar={simulado ? iniciarNaSimulacao : iniciarTimer}
       parar={simulado ? pararNaSimulacao : pararTimer}
-      aoParar={(novo) => setDoTimer({ id: novo?.id ?? null })}
+      aoParar={(novo, avisoDoTimer) => setDoTimer({ id: novo?.id ?? null, aviso: avisoDoTimer })}
     />
   );
 
@@ -102,7 +102,12 @@ export function TelaHoras({
 
       {projetos.length === 0 && !timer ? (
         // AC-20.4: sem projeto ativo, não há onde lançar.
-        <div className="max-w-2xl">
+        <div className="flex max-w-2xl flex-col gap-3">
+          {/* Parou o timer de um projeto de onde saiu, sem outro ativo: o cartão some, mas o aviso do que aconteceu
+              com as horas fica. */}
+          <p role="status" className="text-sm empty:hidden">
+            {doTimer?.aviso ?? ""}
+          </p>
           <EstadoVazio
             id="sem-projetos"
             titulo="Você ainda não está em nenhum projeto"

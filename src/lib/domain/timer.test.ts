@@ -9,12 +9,14 @@ import { cadastrarProjeto } from "./projetos";
 import { desativarPessoa } from "./time";
 import {
   abrirTimer,
+  desfechoPelaDuracao,
   fecharTimer,
   minutosDoTimer,
   obterTimerRodando,
   recuarTimer,
   relogio,
   segundosDesde,
+  validarDescricaoDoTimer,
   valorAteAgora,
 } from "./timer";
 
@@ -72,6 +74,27 @@ describe("minutosDoTimer", () => {
     expect(minutosDoTimer(29)).toBe(0);
     expect(minutosDoTimer(30)).toBe(1);
     expect(minutosDoTimer(-10)).toBe(0);
+  });
+});
+
+describe("validarDescricaoDoTimer", () => {
+  it("aceita a descrição sem os espaços das pontas", () => {
+    expect(validarDescricaoDoTimer("  Ajuste no layout  ")).toEqual({ ok: true, descricao: "Ajuste no layout" });
+    expect(validarDescricaoDoTimer("a".repeat(500))).toEqual({ ok: true, descricao: "a".repeat(500) });
+  });
+
+  it("recusa a vazia e a acima do limite", () => {
+    expect(validarDescricaoDoTimer("   ")).toEqual({ ok: false, campo: "vazio" });
+    expect(validarDescricaoDoTimer("a".repeat(501))).toEqual({ ok: false, campo: "limite" });
+  });
+});
+
+describe("desfechoPelaDuracao", () => {
+  it("diz curto abaixo de 1 minuto, longo acima de 24h e null no meio", () => {
+    expect(desfechoPelaDuracao(0)).toBe("curto");
+    expect(desfechoPelaDuracao(1)).toBeNull();
+    expect(desfechoPelaDuracao(24 * 60)).toBeNull();
+    expect(desfechoPelaDuracao(24 * 60 + 1)).toBe("longo");
   });
 });
 

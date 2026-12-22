@@ -159,6 +159,8 @@ Migração só aditiva (tabela nova). O reset dos testes já zera todas as tabel
 - `relogio(segundos)` em `src/lib/domain/timer.ts` (pura) — 2712 vira "00:45:12"; negativo vira "00:00:00"; passa de 99h sem cortar ("100:00:00") (AC-21.1, AC-21.4)
 - `minutosDoTimer(segundos)` em `src/lib/domain/timer.ts` (pura) — arredonda ao minuto mais próximo: 2712 vira 45, 2731 vira 46, 29 vira 0. É a mesma conta que o SQL do `fecharTimer` faz, e o teste de unidade confere as duas com os mesmos casos (AC-21.2)
 - `segundosDesde(iniciadoEm, agoraEmSegundos)` em `src/lib/domain/timer.ts` (pura) — segundos entre o início em ISO e agora, nunca negativo (AC-21.4)
+- `validarDescricaoDoTimer(descricao)` em `src/lib/domain/timer.ts` (pura) — a descrição sem espaços nas pontas; vazia devolve `vazio`, acima de 500 caracteres devolve `limite`. Usada pelo `fecharTimer` e pela simulação do protótipo (AC-21.2)
+- `desfechoPelaDuracao(minutos)` em `src/lib/domain/timer.ts` (pura) — `curto` abaixo de 1 minuto, `longo` acima de 24h, `null` quando cabe num apontamento. Usada pelo `fecharTimer` e pela simulação do protótipo (AC-21.2)
 
 ### Contratos
 
@@ -238,4 +240,5 @@ Também em unidade (regras sem AC próprio): `obterTimerRodando` nunca devolve o
 - **`pararTimer` com `validacao`**: o `erro` é o mesmo texto do campo (`campos.descricao`), porque a tela só mostra o do campo.
 - **Simulação**: `iniciarSimulado` e `pararSimulado` ficam em `src/components/horas/simulacao.ts`, ao lado do `lancarSimulado` da #20, com as regras puras do domínio e os textos de `src/lib/textos-timer.ts`. O `TIMER_SIMULADO` perdeu a `descricao` (ela não é mais parte do timer).
 - **Componentes da área**: a descrição guardada no navegador ficou em `src/components/horas/descricao-guardada.ts` (o `useSyncExternalStore` do localStorage, com `try/catch`), e o `MensagemDoCampo`, que o `FormApontamento` e o cartão repetiam, virou `src/components/horas/mensagem-do-campo.tsx` (regra 2 de Componentes).
-- **Timer num projeto que saiu da lista e nenhum projeto ativo**: a tela mostra só o cartão, sem as abas (não há onde lançar à mão).
+- **Timer num projeto que saiu da lista e nenhum projeto ativo**: a tela mostra só o cartão, sem as abas (não há onde lançar à mão). Depois de parar, o cartão some e a tela cai no estado vazio; o aviso do desfecho ("… nada foi lançado.") sobe para a `TelaHoras` (o `aoParar` do cartão o entrega) e aparece no `role=status` acima do estado vazio (achado do review, #77).
+- **Regras puras da descrição e da duração** (`validarDescricaoDoTimer`, `desfechoPelaDuracao`): extraídas do `fecharTimer` para a simulação usar as mesmas, como o `lancarSimulado` da #20 usa o `validarApontamento` (achado do review).

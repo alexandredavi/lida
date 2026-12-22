@@ -1,8 +1,8 @@
 // O lançamento do protótipo (?estado= fora da produção): em memória, sem tocar o banco nem a sessão. Usa a mesma
 // validação do domínio e os mesmos textos da action real.
 import type { ResultadoIniciarTimer, ResultadoLancarHoras, ResultadoPararTimer } from "@/app/(app)/horas/actions";
-import { LIMITE_DA_DESCRICAO, MINUTOS_POR_DIA, validarApontamento } from "@/lib/domain/apontamentos";
-import { minutosDoTimer, segundosDesde } from "@/lib/domain/timer";
+import { validarApontamento } from "@/lib/domain/apontamentos";
+import { desfechoPelaDuracao, minutosDoTimer, segundosDesde, validarDescricaoDoTimer } from "@/lib/domain/timer";
 import { avisoDoLancamento, textosDeValidacao } from "@/lib/textos-apontamento";
 import {
   avisoDoTimerLancado,
@@ -109,16 +109,17 @@ export function pararSimulado(
       parou: false,
     };
   }
-  const descricao = String(formData.get("descricao") ?? "").trim();
-  if (!descricao || descricao.length > LIMITE_DA_DESCRICAO) {
-    const texto = descricao ? ERRO_DA_DESCRICAO.limite : ERRO_DA_DESCRICAO.vazio;
+  const validada = validarDescricaoDoTimer(String(formData.get("descricao") ?? ""));
+  if (!validada.ok) {
+    const texto = ERRO_DA_DESCRICAO[validada.campo];
     return { resultado: { ok: false, motivo: "validacao", erro: texto, campos: { descricao: texto } }, parou: false };
   }
+  const descricao = validada.descricao;
   // O timer simulado guarda o início no relógio do navegador: a simulação não tem servidor.
   const segundos = segundosDesde(rodando.iniciadoEm, agora.getTime() / 1000);
   const minutos = minutosDoTimer(segundos);
-  if (minutos < 1 || minutos > MINUTOS_POR_DIA) {
-    const desfecho = minutos < 1 ? "curto" : "longo";
+  const desfecho = desfechoPelaDuracao(minutos);
+  if (desfecho) {
     return {
       resultado: { ok: true, aviso: avisoDoTimerSemLancamento(desfecho, segundos, rodando.projetoNome), apontamento: null },
       parou: true,

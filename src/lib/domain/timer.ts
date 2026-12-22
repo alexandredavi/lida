@@ -23,6 +23,25 @@ export function minutosDoTimer(segundos: number): number {
   return Math.floor((Math.max(0, Math.floor(segundos)) + 30) / 60);
 }
 
+// A descrição com que o timer para: sem espaços nas pontas, não vazia e até o limite da #20. Usada por `fecharTimer`
+// e pela simulação do protótipo, para os dois recusarem a mesma coisa.
+export function validarDescricaoDoTimer(
+  descricao: string,
+): { ok: true; descricao: string } | { ok: false; campo: "vazio" | "limite" } {
+  const limpa = descricao.trim();
+  if (!limpa) return { ok: false, campo: "vazio" };
+  if (limpa.length > LIMITE_DA_DESCRICAO) return { ok: false, campo: "limite" };
+  return { ok: true, descricao: limpa };
+}
+
+// Pela duração em minutos, o motivo de o timer parar sem lançar: "curto" abaixo de 1 minuto, "longo" acima de 24h.
+// null quando a duração cabe num apontamento.
+export function desfechoPelaDuracao(minutos: number): "curto" | "longo" | null {
+  if (minutos < 1) return "curto";
+  if (minutos > MINUTOS_POR_DIA) return "longo";
+  return null;
+}
+
 // Segundos entre o início (ISO) e agora (em segundos desde 1970). Nunca negativo.
 export function segundosDesde(iniciadoEm: string, agoraEmSegundos: number): number {
   return Math.max(0, Math.floor(agoraEmSegundos - Date.parse(iniciadoEm) / 1000));
@@ -153,9 +172,9 @@ export async function fecharTimer(
   db: Db,
   dados: { pessoaId: string; descricao: string; agora: Date },
 ): Promise<ResultadoFecharTimer> {
-  const descricao = dados.descricao.trim();
-  if (!descricao) return { ok: false, erro: "validacao", campos: { descricao: "vazio" } };
-  if (descricao.length > LIMITE_DA_DESCRICAO) return { ok: false, erro: "validacao", campos: { descricao: "limite" } };
+  const validada = validarDescricaoDoTimer(dados.descricao);
+  if (!validada.ok) return { ok: false, erro: "validacao", campos: { descricao: validada.campo } };
+  const descricao = validada.descricao;
 
   const agora = dados.agora.toISOString();
   const data = diaEmSaoPaulo.format(dados.agora);
@@ -224,8 +243,8 @@ export async function fecharTimer(
       },
     };
   }
-  if (minutos < 1) return { ok: true, desfecho: "curto", ...base };
-  if (minutos > MINUTOS_POR_DIA) return { ok: true, desfecho: "longo", ...base };
+  const pelaDuracao = desfechoPelaDuracao(minutos);
+  if (pelaDuracao) return { ok: true, desfecho: pelaDuracao, ...base };
   if (!linha.ativo) return { ok: true, desfecho: "pessoa-inativa", ...base };
   if (!linha.alocada) return { ok: true, desfecho: "nao-alocada", ...base };
   return { ok: true, desfecho: "projeto-arquivado", ...base };

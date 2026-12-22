@@ -39,8 +39,9 @@ export function CartaoDePonto({
   timer: TimerRodando | null;
   iniciar: AcaoIniciarTimer;
   parar: AcaoPararTimer;
-  // O apontamento gerado ao parar (null quando nada foi lançado), para a lista o destacar.
-  aoParar: (apontamento: Apontamento | null) => void;
+  // O apontamento gerado ao parar (null quando nada foi lançado), para a lista o destacar, e o aviso do desfecho,
+  // para a tela mostrá-lo mesmo quando o cartão some (a pessoa saiu do último projeto).
+  aoParar: (apontamento: Apontamento | null, aviso: string) => void;
 }) {
   const segundos = useSegundosCorrendo(timer);
   const [projetoId, setProjetoId] = useState<string | null>(projetos.length === 1 ? projetos[0].id : null);
@@ -62,7 +63,7 @@ export function CartaoDePonto({
     if (resultado.ok) {
       esquecerDescricao();
       setMensagens({ aviso: resultado.aviso });
-      aoParar(resultado.apontamento);
+      aoParar(resultado.apontamento, resultado.aviso);
     } else {
       setMensagens(resultado.campos.descricao ? { descricao: resultado.campos.descricao } : { erro: resultado.erro });
     }
