@@ -13,9 +13,9 @@ import {
   avisoDoCliente,
   avisoDoClientePorContagem,
   ConfirmarArquivarCliente,
-  MenuDaLinha,
   useAcaoDeArquivo,
 } from "@/components/projetos/arquivo";
+import { MenuDaLinha } from "@/components/comum/menu-da-linha";
 import { arquivarCliente, desarquivarCliente, estaAtivo, type Filtro, hoje, juntarNomes } from "@/components/projetos/simulacao";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -295,7 +295,7 @@ function ListaClientes({
             <TableCell className="text-right font-mono tabular-nums text-muted-foreground">{c.cadastradoEm}</TableCell>
             {comMenu && (
               <TableCell className="text-right">
-                <MenuDaLinha nome={c.nome} acoes={[{ texto: "Arquivar cliente", aoEscolher: () => aoArquivar(c) }]} />
+                <MenuDaLinha rotulo={`Ações de ${c.nome}`} acoes={[{ texto: "Arquivar cliente", aoEscolher: () => aoArquivar(c) }]} />
               </TableCell>
             )}
           </TableRow>

@@ -3,7 +3,12 @@
 import type { ResultadoIniciarTimer, ResultadoLancarHoras, ResultadoPararTimer } from "@/app/(app)/horas/actions";
 import { validarApontamento } from "@/lib/domain/apontamentos";
 import { desfechoPelaDuracao, minutosDoTimer, segundosDesde, validarDescricaoDoTimer } from "@/lib/domain/timer";
-import { avisoDoLancamento, textosDeValidacao } from "@/lib/textos-apontamento";
+import {
+  avisoDaCorrecao,
+  avisoDoLancamento,
+  type ErrosDoApontamento,
+  textosDeValidacao,
+} from "@/lib/textos-apontamento";
 import {
   avisoDoTimerLancado,
   avisoDoTimerSemLancamento,
@@ -60,6 +65,33 @@ export function lancarSimulado(
     },
     novo,
   };
+}
+
+// Corrigir um apontamento (#22). Protótipo: só a simulação existe; o /fsf:dev troca pela action real, com a
+// mesma forma de resultado (texto por campo na falha, como no lançamento).
+export type ResultadoCorrigirApontamento =
+  | { ok: true; aviso: string; apontamento: ApontamentoNaLista }
+  | { ok: false; erro: string; campos: ErrosDoApontamento };
+
+// AC-22.1: valida como no lançamento (o projeto não muda) e devolve o apontamento corrigido.
+export function corrigirSimulado(formData: FormData, original: ApontamentoNaLista): ResultadoCorrigirApontamento {
+  const texto = (campo: string) => String(formData.get(campo) ?? "");
+  const validado = validarApontamento({
+    projetoId: original.projetoId,
+    data: texto("data"),
+    duracao: texto("duracao"),
+    descricao: texto("descricao"),
+  });
+  if (!validado.ok) return { ok: false, erro: "Confira os campos.", campos: textosDeValidacao(validado.campos) };
+  const comCliente = original.clienteNome !== null;
+  const apontamento: ApontamentoNaLista = {
+    ...original,
+    data: validado.dados.data,
+    minutos: validado.dados.minutos,
+    descricao: validado.dados.descricao,
+    faturavel: comCliente && formData.get("naoFaturavel") === null,
+  };
+  return { ok: true, aviso: avisoDaCorrecao(apontamento), apontamento };
 }
 
 // O timer do protótipo (#21): em memória, com as mesmas regras puras do domínio e os mesmos textos da action.

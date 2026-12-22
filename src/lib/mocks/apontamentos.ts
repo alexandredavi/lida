@@ -1,4 +1,4 @@
-// Protótipo da #20 (lançar horas): só alimenta /horas?estado= fora da produção; a tela real lê o banco. Quem aponta é a profissional da simulação, Juliana Toledo (src/lib/prototipo.ts), alocada no
+// Protótipo da #20 (lançar horas) e da #22 (corrigir e excluir): só alimenta /horas?estado= fora da produção; a tela real lê o banco. Quem aponta é a profissional da simulação, Juliana Toledo (src/lib/prototipo.ts), alocada no
 // Portal de pedidos e na Loja virtual (Cervejaria Serra Azul) e no Site institucional do estúdio (interno), como em
 // src/lib/mocks/alocacoes.ts. Os Rótulos da linha de inverno estão arquivados e ela não está neles: nunca aparecem.
 import type { Apontamento } from "@/lib/types/apontamento";
@@ -116,6 +116,16 @@ export const APONTAMENTOS_SIMULADOS: Apontamento[] = [
     descricao: "Estoque mínimo por variação de produto",
     faturavel: true,
   },
+  // AC-22.1: o apontamento de 2h30 no Portal em 02/12/2026 que a Juliana corrige para 3h00.
+  {
+    id: "a-0212-kickoff",
+    pessoaId: JULIANA,
+    projetoId: "p-portal-pedidos",
+    data: "2026-12-02",
+    minutos: 150,
+    descricao: "Kickoff do relatório de vendas com o financeiro da Serra Azul",
+    faturavel: true,
+  },
   {
     id: "a-0112-requisitos",
     pessoaId: JULIANA,
@@ -123,6 +133,35 @@ export const APONTAMENTOS_SIMULADOS: Apontamento[] = [
     data: "2026-12-01",
     minutos: 147,
     descricao: "Levantamento de requisitos do relatório de vendas",
+    faturavel: true,
+  },
+  // AC-22.3: horas de outras pessoas no mesmo Portal de pedidos, inclusive no mesmo 02/12. A lista da Juliana
+  // nunca as mostra: cada pessoa só vê (e só corrige ou exclui) os próprios apontamentos.
+  {
+    id: "a-0212-caio-kickoff",
+    pessoaId: "m-caio-mendes",
+    projetoId: "p-portal-pedidos",
+    data: "2026-12-02",
+    minutos: 150,
+    descricao: "Kickoff do relatório de vendas (pauta e ata)",
+    faturavel: true,
+  },
+  {
+    id: "a-1612-caio-api",
+    pessoaId: "m-caio-mendes",
+    projetoId: "p-portal-pedidos",
+    data: "2026-12-16",
+    minutos: 214,
+    descricao: "Endpoint de rastreio dos pedidos",
+    faturavel: true,
+  },
+  {
+    id: "a-1112-rafael-deploy",
+    pessoaId: "m-rafael-okamoto",
+    projetoId: "p-portal-pedidos",
+    data: "2026-12-11",
+    minutos: 73,
+    descricao: "Deploy da importação em lote em produção",
     faturavel: true,
   },
 ];

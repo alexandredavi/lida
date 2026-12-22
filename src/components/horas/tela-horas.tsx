@@ -6,12 +6,15 @@ import { EstadoVazio } from "@/components/estados/estado-vazio";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { agruparPorDia } from "@/lib/domain/apontamentos";
 import { dataDoIso } from "@/lib/formato";
+import { avisoDaExclusao } from "@/lib/textos-apontamento";
 import type { ApontamentoNaLista, ProjetoParaApontar } from "@/lib/types/apontamento";
 import type { TimerRodando } from "@/lib/types/timer";
 import { type AcaoIniciarTimer, type AcaoPararTimer, CartaoDePonto } from "./cartao-de-ponto";
 import { FormApontamento } from "./form-apontamento";
 import { ListaDeApontamentos } from "./lista-de-apontamentos";
-import { iniciarSimulado, lancarSimulado, pararSimulado } from "./simulacao";
+import { ConfirmarExcluirApontamento } from "./confirmar-excluir-apontamento";
+import { DialogoCorrigirApontamento } from "./dialogo-corrigir-apontamento";
+import { corrigirSimulado, iniciarSimulado, lancarSimulado, pararSimulado } from "./simulacao";
 
 type Acao = (anterior: ResultadoLancarHoras | null, formData: FormData) => Promise<ResultadoLancarHoras>;
 
@@ -61,10 +64,16 @@ export function TelaHoras({
     return r.resultado;
   };
 
+  // #22 (só na simulação, por enquanto): o apontamento aberto para corrigir ou excluir e o aviso do que mudou na lista.
+  const [corrigindo, setCorrigindo] = useState<ApontamentoNaLista | null>(null);
+  const [excluindo, setExcluindo] = useState<ApontamentoNaLista | null>(null);
+  const [daLista, setDaLista] = useState<{ id: string | null; aviso: string } | null>(null);
+
   const timer = simulado ? timerSimulado : timerDoServidor;
   const apontamentos = simulado ? simulados : iniciais;
-  // Depois de parar o timer, o destaque é o apontamento que ele gerou, e o aviso é o do cartão.
-  const destaque = doTimer ? doTimer.id : resultado?.ok ? resultado.apontamento.id : null;
+  // Depois de parar o timer, o destaque é o apontamento que ele gerou, e o aviso é o do cartão. Depois de corrigir,
+  // é o apontamento corrigido.
+  const destaque = daLista ? daLista.id : doTimer ? doTimer.id : resultado?.ok ? resultado.apontamento.id : null;
   const aviso = !doTimer && resultado?.ok ? resultado.aviso : "";
 
   const formulario = (
@@ -74,6 +83,7 @@ export function TelaHoras({
       resultado={resultado}
       executar={(formData) => {
         setDoTimer(null);
+        setDaLista(null);
         executar(formData);
       }}
       enviando={enviando}
@@ -87,7 +97,10 @@ export function TelaHoras({
       timer={timer}
       iniciar={simulado ? iniciarNaSimulacao : iniciarTimer}
       parar={simulado ? pararNaSimulacao : pararTimer}
-      aoParar={(novo, avisoDoTimer) => setDoTimer({ id: novo?.id ?? null, aviso: avisoDoTimer })}
+      aoParar={(novo, avisoDoTimer) => {
+        setDaLista(null);
+        setDoTimer({ id: novo?.id ?? null, aviso: avisoDoTimer });
+      }}
     />
   );
 
@@ -140,14 +153,48 @@ export function TelaHoras({
             <h2 id="horas-lancadas" className="font-heading text-xl font-medium">
               Suas horas
             </h2>
+            {simulado && (
+              <p role="status" className="text-sm empty:hidden">
+                {daLista?.aviso ?? ""}
+              </p>
+            )}
             {apontamentos.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 Nenhuma hora lançada ainda. O que você lançar aparece aqui, separado por dia.
               </p>
             ) : (
-              <ListaDeApontamentos dias={agruparPorDia(apontamentos)} destaque={destaque} />
+              <ListaDeApontamentos
+                dias={agruparPorDia(apontamentos)}
+                destaque={destaque}
+                // Corrigir e excluir (#22) ainda não têm action: o menu só aparece na simulação.
+                aoCorrigir={simulado ? setCorrigindo : undefined}
+                aoExcluir={simulado ? setExcluindo : undefined}
+              />
             )}
           </section>
+          {simulado && (
+            <>
+              <DialogoCorrigirApontamento
+                apontamento={corrigindo}
+                corrigir={async (formData, original) => corrigirSimulado(formData, original)}
+                aoFechar={(r) => {
+                  setCorrigindo(null);
+                  if (!r) return;
+                  setSimulados((lista) => lista.map((a) => (a.id === r.apontamento.id ? r.apontamento : a)));
+                  setDaLista({ id: r.apontamento.id, aviso: r.aviso });
+                }}
+              />
+              <ConfirmarExcluirApontamento
+                apontamento={excluindo}
+                aoFechar={() => setExcluindo(null)}
+                aoConfirmar={(a) => {
+                  setExcluindo(null);
+                  setSimulados((lista) => lista.filter((x) => x.id !== a.id));
+                  setDaLista({ id: null, aviso: avisoDaExclusao(a) });
+                }}
+              />
+            </>
+          )}
         </div>
       )}
     </div>
