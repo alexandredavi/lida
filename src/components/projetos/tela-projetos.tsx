@@ -18,7 +18,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { chaveNomeProjeto, normalizarNomeProjeto } from "@/lib/domain/projetos";
 import type { Cliente } from "@/lib/types/cliente";
 import type { Projeto } from "@/lib/types/projeto";
-import { AvisoDeArquivo, MenuDaLinha, useAcaoDeArquivo } from "./arquivo";
+import { MenuDaLinha } from "@/components/comum/menu-da-linha";
+import { AvisoDeArquivo, useAcaoDeArquivo } from "./arquivo";
 import { contarProjetos, linkDaSimulacao, ordenarPorNome, TabelaCarregando } from "./comum";
 import { arquivarProjeto, desarquivarProjeto, estaAtivo, type Filtro, hoje, idSimulado } from "./simulacao";
 
@@ -271,7 +272,7 @@ function TabelaPorCliente({
           <TableCell className="text-right font-mono tabular-nums text-muted-foreground">{p.cadastradoEm}</TableCell>
           {comMenu && (
             <TableCell className="text-right">
-              <MenuDaLinha nome={p.nome} acoes={[{ texto: "Arquivar projeto", aoEscolher: () => aoArquivar(p) }]} />
+              <MenuDaLinha rotulo={`Ações de ${p.nome}`} acoes={[{ texto: "Arquivar projeto", aoEscolher: () => aoArquivar(p) }]} />
             </TableCell>
           )}
         </TableRow>

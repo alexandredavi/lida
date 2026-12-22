@@ -1,6 +1,5 @@
 "use client";
 
-import { MoreHorizontalIcon } from "lucide-react";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,31 +11,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { Cliente } from "@/lib/types/cliente";
 import type { Projeto } from "@/lib/types/projeto";
 import { contarProjetos } from "./comum";
 import { juntarNomes } from "./simulacao";
 
-// Peças do arquivo (#17) usadas nas listas e nas páginas de cliente e de projeto.
-
-// O menu "…" de uma linha: as ações secundárias ficam fora da vista até alguém pedir (DS: DropdownMenu).
-export function MenuDaLinha({ nome, acoes }: { nome: string; acoes: { texto: string; aoEscolher: () => void }[] }) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`Ações de ${nome}`} />}>
-        <MoreHorizontalIcon />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-auto">
-        {acoes.map((acao) => (
-          <DropdownMenuItem key={acao.texto} onClick={acao.aoEscolher}>
-            {acao.texto}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
+// Peças do arquivo (#17) usadas nas listas e nas páginas de cliente e de projeto. O menu "…" da linha subiu para
+// src/components/comum/menu-da-linha.tsx na #22 (a lista de horas também usa).
 
 // AC-17.2: arquivar um cliente leva junto os projetos ativos dele. A confirmação diz quais, antes de arquivar.
 export function ConfirmarArquivarCliente({

@@ -33,3 +33,20 @@ export function avisoDoLancamento(dados: {
     dados.marcadoNaoFaturavel ? ", como não faturável" : ""
   }.`;
 }
+
+type ResumoDoApontamento = { minutos: number; projetoNome: string; data: string };
+
+// "Portal de pedidos, 02/12/2026, 2h30": como a confirmação e os avisos da #22 nomeiam um apontamento.
+export function resumoDoApontamento(a: ResumoDoApontamento): string {
+  return `${a.projetoNome}, ${dataDoIso(a.data)}, ${duracaoCurta(a.minutos)}`;
+}
+
+// #22: "Apontamento corrigido: Portal de pedidos, 02/12/2026, 3h00."
+export function avisoDaCorrecao(a: ResumoDoApontamento): string {
+  return `Apontamento corrigido: ${resumoDoApontamento(a)}.`;
+}
+
+// #22: "Apontamento excluído: Portal de pedidos, 02/12/2026, 2h30. Ele sai do fechamento do mês."
+export function avisoDaExclusao(a: ResumoDoApontamento): string {
+  return `Apontamento excluído: ${resumoDoApontamento(a)}. Ele sai do fechamento do mês.`;
+}
